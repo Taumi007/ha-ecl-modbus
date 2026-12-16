@@ -13,6 +13,10 @@
 
 ## Known gaps / open questions
 
+- Binary sensors read bit 0 of the register, like the YAML hub did. On the
+  owner's controller PNU 11052 (circuit 1 hot water priority) holds a non-zero
+  value with bit 0 clear; what the other bits mean is still to be checked.
+
 - The YAML had three "Raum … A S13" registers (10212-10214) that all read 192;
   left out until the document says what they are.
 - Setpoint ranges for numbers are conservative (room 10-30 °C, hot water

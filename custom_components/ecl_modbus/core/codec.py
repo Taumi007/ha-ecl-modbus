@@ -31,7 +31,9 @@ def decode(register: Register, words: list[int]) -> float | int | bool | str | N
     """
     raw = _to_raw(register, words)
     if register.kind is Kind.BINARY_SENSOR:
-        return raw != 0
+        # Bit 0, as Home Assistant's modbus binary_sensor reads a register.
+        # PNU 11052 reports other bits too; their meaning is not documented here.
+        return bool(raw & 1)
     if register.kind is Kind.SELECT:
         return register.options[raw] if 0 <= raw < len(register.options) else None
     value = raw * register.scale

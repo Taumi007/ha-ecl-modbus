@@ -56,6 +56,9 @@ def test_decode_select_and_binary() -> None:
     assert decode(mode, [9]) is None
     assert decode(APP.by_key("circuit_1_pump"), [1]) is True
     assert decode(APP.by_key("circuit_1_pump"), [0]) is False
+    # Only bit 0 counts, as with the YAML hub.
+    assert decode(APP.by_key("circuit_1_dhw_priority"), [2]) is False
+    assert decode(APP.by_key("circuit_1_dhw_priority"), [3]) is True
 
 
 def test_encode_checks_range_and_options() -> None:
