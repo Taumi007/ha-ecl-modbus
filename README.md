@@ -1,1 +1,67 @@
-# ha-ecl-modbus
+# Danfoss ECL Comfort (Modbus) for Home Assistant
+
+A custom integration for Danfoss ECL Comfort controllers that reads and changes
+them over Modbus TCP, locally, without the cloud. It uses the shared Modbus
+connection that Home Assistant provides since 2026.9, so the controller shows
+up under **Settings → Connectivity → Modbus** and can share its connection with
+other integrations.
+
+Status: first version, built and tested for an **ECL Comfort 310 with
+application P330.15**. The register map comes from a configuration that ran on
+such a controller; other applications can be added as register maps.
+
+## What you get
+
+- Setup in the UI: host, port, unit ID and application key.
+- Sensors: outdoor temperature, flow/return temperatures and targets, district
+  heating supply (flow rate, power, energy for the Energy dashboard).
+- Binary sensors: pumps, valve (mixer) opening/closing, hot water priority.
+- Selects: operating mode of heating circuit 1 and hot water
+  (manual, scheduled, constant comfort, constant setback, frost protection).
+- Numbers: comfort and setback room temperature, heat curve, hot water target.
+- A sidebar panel **ECL** that shows the plant per section and lets you change
+  modes and settings, with a confirmation step before anything is written.
+  It works in the Home Assistant iPhone app.
+
+Writes only happen when you change a select or number. Each write is range
+checked before it is sent and read back afterwards; if the controller keeps a
+different value, Home Assistant reports an error.
+
+## Requirements
+
+- Home Assistant 2026.9 or later.
+- The controller's Modbus TCP interface reachable from Home Assistant
+  (default port 502). The unit ID of the tested controller is 254.
+
+## Installation
+
+1. HACS → three dots → **Custom repositories** → add
+   `https://github.com/Taumi007/ha-ecl-modbus` as type **Integration**.
+2. Install **Danfoss ECL Comfort (Modbus)** and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Danfoss ECL Comfort
+   (Modbus)**.
+
+Poll intervals (default 15 s, slow values 60 s) are in the integration's
+options.
+
+## Moving from a `modbus:` YAML hub
+
+A YAML hub keeps its own connection, separate from the shared one. You can run
+both side by side to compare values; then remove the YAML entities and give the
+new entities the old entity IDs if automations, helpers or dashboards use them.
+
+## Registers
+
+Addresses in `custom_components/ecl_modbus/core/applications/` are protocol
+addresses; Danfoss documents parameter numbers (PNU), which are one higher.
+Each entity shows both as attributes (`modbus_address`, `pnu`).
+
+## Development
+
+```bash
+uv venv -p 3.14
+uv pip install -r requirements_test.txt ruff
+ruff check . && ruff format --check . && pytest
+```
+
+Not affiliated with Danfoss.

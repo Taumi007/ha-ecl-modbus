@@ -1,0 +1,195 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ECL Comfort controller",
+        "description": "How Home Assistant reaches the controller's Modbus TCP interface. The connection is shared with every integration that uses the same address and port.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit ID",
+          "application": "Application key"
+        },
+        "data_description": {
+          "name": "Used as device name and as the start of every entity ID.",
+          "host": "IP address or host name of the controller (or its Modbus gateway).",
+          "port": "Modbus TCP port, usually 502.",
+          "unit_id": "Modbus unit ID (device address) of the controller.",
+          "application": "The application key the controller runs, as shown in its menu."
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "description": "How Home Assistant reaches the controller's Modbus TCP interface. The connection is shared with every integration that uses the same address and port.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit ID",
+          "application": "Application key"
+        },
+        "data_description": {
+          "name": "Used as device name and as the start of every entity ID.",
+          "host": "IP address or host name of the controller (or its Modbus gateway).",
+          "port": "Modbus TCP port, usually 502.",
+          "unit_id": "Modbus unit ID (device address) of the controller.",
+          "application": "The application key the controller runs, as shown in its menu."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the controller.",
+      "not_ecl": "The device answered but refused the register this application needs. Check the unit ID and application key.",
+      "link_settings_in_use": "Another integration uses this address and port with other link settings.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This controller is already set up.",
+      "reconfigure_successful": "The connection was changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling",
+        "data": {
+          "scan_interval": "Poll interval",
+          "slow_interval": "Slow poll interval"
+        },
+        "data_description": {
+          "scan_interval": "How often temperatures, pumps and modes are read.",
+          "slow_interval": "How often slowly changing values (outdoor temperature, energy, hot water temperature) are read."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "supply_flow_temperature": {
+        "name": "Supply flow temperature"
+      },
+      "supply_return_temperature": {
+        "name": "Supply return temperature"
+      },
+      "supply_return_limit": {
+        "name": "Supply return temperature limit"
+      },
+      "supply_flow_rate": {
+        "name": "Supply flow rate"
+      },
+      "supply_power": {
+        "name": "Supply power"
+      },
+      "supply_energy": {
+        "name": "Supply energy"
+      },
+      "master_flow_temperature": {
+        "name": "Master flow temperature"
+      },
+      "master_flow_target": {
+        "name": "Master flow temperature target"
+      },
+      "circuit_1_flow_temperature": {
+        "name": "Heating circuit 1 flow temperature"
+      },
+      "circuit_1_flow_target": {
+        "name": "Heating circuit 1 flow temperature target"
+      },
+      "circuit_1_return_temperature": {
+        "name": "Heating circuit 1 return temperature"
+      },
+      "circuit_1_return_limit": {
+        "name": "Heating circuit 1 return temperature limit"
+      },
+      "dhw_temperature": {
+        "name": "Hot water temperature"
+      }
+    },
+    "binary_sensor": {
+      "master_valve_opening": {
+        "name": "Master valve opening"
+      },
+      "master_valve_closing": {
+        "name": "Master valve closing"
+      },
+      "master_dhw_priority": {
+        "name": "Master hot water priority"
+      },
+      "circuit_1_pump": {
+        "name": "Heating circuit 1 pump"
+      },
+      "circuit_1_valve_opening": {
+        "name": "Heating circuit 1 valve opening"
+      },
+      "circuit_1_valve_closing": {
+        "name": "Heating circuit 1 valve closing"
+      },
+      "circuit_1_dhw_priority": {
+        "name": "Heating circuit 1 hot water priority"
+      },
+      "dhw_pump": {
+        "name": "Hot water pump"
+      }
+    },
+    "select": {
+      "circuit_1_mode": {
+        "name": "Heating circuit 1 operating mode",
+        "state": {
+          "manual": "Manual",
+          "scheduled": "Scheduled",
+          "comfort": "Constant comfort",
+          "setback": "Constant setback",
+          "frost_protection": "Frost protection"
+        }
+      },
+      "dhw_mode": {
+        "name": "Hot water operating mode",
+        "state": {
+          "manual": "Manual",
+          "scheduled": "Scheduled",
+          "comfort": "Constant comfort",
+          "setback": "Constant setback",
+          "frost_protection": "Frost protection"
+        }
+      }
+    },
+    "number": {
+      "circuit_1_comfort_setpoint": {
+        "name": "Heating circuit 1 comfort temperature"
+      },
+      "circuit_1_setback_setpoint": {
+        "name": "Heating circuit 1 setback temperature"
+      },
+      "circuit_1_heat_curve": {
+        "name": "Heating circuit 1 heat curve"
+      },
+      "dhw_setpoint": {
+        "name": "Hot water target temperature"
+      }
+    }
+  },
+  "exceptions": {
+    "communication_error": {
+      "message": "Error communicating with the controller: {error}"
+    },
+    "invalid_value": {
+      "message": "Value not allowed: {error}"
+    },
+    "write_not_taken": {
+      "message": "The controller did not take over the value: wrote {wanted}, it reports {actual}."
+    },
+    "write_failed": {
+      "message": "Writing to the controller failed: {error}"
+    },
+    "unknown_application": {
+      "message": "Unknown application {application}."
+    },
+    "link_settings_in_use": {
+      "message": "The controller is already in use with other link settings: {error}"
+    }
+  }
+}

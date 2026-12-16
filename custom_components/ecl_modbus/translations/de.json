@@ -1,0 +1,195 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ECL-Comfort-Regler",
+        "description": "Wie Home Assistant die Modbus-TCP-Schnittstelle des Reglers erreicht. Die Verbindung wird mit allen Integrationen geteilt, die dieselbe Adresse und denselben Port nutzen.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit-ID",
+          "application": "Applikation"
+        },
+        "data_description": {
+          "name": "Wird als Gerätename und als Anfang jeder Entity-ID verwendet.",
+          "host": "IP-Adresse oder Hostname des Reglers (oder seines Modbus-Gateways).",
+          "port": "Modbus-TCP-Port, meistens 502.",
+          "unit_id": "Modbus-Unit-ID (Geräteadresse) des Reglers.",
+          "application": "Der Applikationsschlüssel, der im Regler läuft, wie im Menü angezeigt."
+        }
+      },
+      "reconfigure": {
+        "title": "Verbindung ändern",
+        "description": "Wie Home Assistant die Modbus-TCP-Schnittstelle des Reglers erreicht. Die Verbindung wird mit allen Integrationen geteilt, die dieselbe Adresse und denselben Port nutzen.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "unit_id": "Unit-ID",
+          "application": "Applikation"
+        },
+        "data_description": {
+          "name": "Wird als Gerätename und als Anfang jeder Entity-ID verwendet.",
+          "host": "IP-Adresse oder Hostname des Reglers (oder seines Modbus-Gateways).",
+          "port": "Modbus-TCP-Port, meistens 502.",
+          "unit_id": "Modbus-Unit-ID (Geräteadresse) des Reglers.",
+          "application": "Der Applikationsschlüssel, der im Regler läuft, wie im Menü angezeigt."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Keine Verbindung zum Regler.",
+      "not_ecl": "Das Gerät antwortet, verweigert aber das Register dieser Applikation. Unit-ID und Applikation prüfen.",
+      "link_settings_in_use": "Eine andere Integration nutzt diese Adresse und diesen Port mit anderen Verbindungseinstellungen.",
+      "unknown": "Unerwarteter Fehler."
+    },
+    "abort": {
+      "already_configured": "Dieser Regler ist bereits eingerichtet.",
+      "reconfigure_successful": "Die Verbindung wurde geändert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Abfrage",
+        "data": {
+          "scan_interval": "Abfrageintervall",
+          "slow_interval": "Langsames Abfrageintervall"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft Temperaturen, Pumpen und Betriebsarten gelesen werden.",
+          "slow_interval": "Wie oft langsame Werte (Außentemperatur, Energie, Boilertemperatur) gelesen werden."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "outdoor_temperature": {
+        "name": "Außentemperatur"
+      },
+      "supply_flow_temperature": {
+        "name": "Bezug Vorlauf Temperatur"
+      },
+      "supply_return_temperature": {
+        "name": "Bezug Rücklauf Temperatur"
+      },
+      "supply_return_limit": {
+        "name": "Bezug Rücklauf Temperatur Begrenzung"
+      },
+      "supply_flow_rate": {
+        "name": "Bezug Durchfluss"
+      },
+      "supply_power": {
+        "name": "Bezug Leistung"
+      },
+      "supply_energy": {
+        "name": "Bezug Energie"
+      },
+      "master_flow_temperature": {
+        "name": "Master Vorlauf Temperatur"
+      },
+      "master_flow_target": {
+        "name": "Master Vorlauf Temperatur Soll"
+      },
+      "circuit_1_flow_temperature": {
+        "name": "Heizkreis 1 Vorlauf Temperatur"
+      },
+      "circuit_1_flow_target": {
+        "name": "Heizkreis 1 Vorlauf Temperatur Soll"
+      },
+      "circuit_1_return_temperature": {
+        "name": "Heizkreis 1 Rücklauf Temperatur"
+      },
+      "circuit_1_return_limit": {
+        "name": "Heizkreis 1 Rücklauf Temperatur Begrenzung"
+      },
+      "dhw_temperature": {
+        "name": "Boiler Temperatur"
+      }
+    },
+    "binary_sensor": {
+      "master_valve_opening": {
+        "name": "Master Mischer Warm"
+      },
+      "master_valve_closing": {
+        "name": "Master Mischer Kalt"
+      },
+      "master_dhw_priority": {
+        "name": "Master Priorität Warmwasser"
+      },
+      "circuit_1_pump": {
+        "name": "Heizkreis 1 Pumpe"
+      },
+      "circuit_1_valve_opening": {
+        "name": "Heizkreis 1 Mischer Warm"
+      },
+      "circuit_1_valve_closing": {
+        "name": "Heizkreis 1 Mischer Kalt"
+      },
+      "circuit_1_dhw_priority": {
+        "name": "Heizkreis 1 Priorität Warmwasser"
+      },
+      "dhw_pump": {
+        "name": "Boiler Pumpe"
+      }
+    },
+    "select": {
+      "circuit_1_mode": {
+        "name": "Heizkreis 1 Betriebsart",
+        "state": {
+          "manual": "Manuell",
+          "scheduled": "Wochenprogramm",
+          "comfort": "Konstant Heizen",
+          "setback": "Konstant absenken",
+          "frost_protection": "Frostschutz"
+        }
+      },
+      "dhw_mode": {
+        "name": "Boiler Betriebsart",
+        "state": {
+          "manual": "Manuell",
+          "scheduled": "Wochenprogramm",
+          "comfort": "Konstant Heizen",
+          "setback": "Konstant absenken",
+          "frost_protection": "Frostschutz"
+        }
+      }
+    },
+    "number": {
+      "circuit_1_comfort_setpoint": {
+        "name": "Heizkreis 1 Komfort Temperatur"
+      },
+      "circuit_1_setback_setpoint": {
+        "name": "Heizkreis 1 Absenkung Temperatur"
+      },
+      "circuit_1_heat_curve": {
+        "name": "Heizkreis 1 Heizkurve"
+      },
+      "dhw_setpoint": {
+        "name": "Boiler Temperatur Soll"
+      }
+    }
+  },
+  "exceptions": {
+    "communication_error": {
+      "message": "Fehler bei der Kommunikation mit dem Regler: {error}"
+    },
+    "invalid_value": {
+      "message": "Wert nicht erlaubt: {error}"
+    },
+    "write_not_taken": {
+      "message": "Der Regler hat den Wert nicht übernommen: geschrieben {wanted}, gemeldet {actual}."
+    },
+    "write_failed": {
+      "message": "Schreiben zum Regler fehlgeschlagen: {error}"
+    },
+    "unknown_application": {
+      "message": "Unbekannte Applikation {application}."
+    },
+    "link_settings_in_use": {
+      "message": "Der Regler wird bereits mit anderen Verbindungseinstellungen genutzt: {error}"
+    }
+  }
+}

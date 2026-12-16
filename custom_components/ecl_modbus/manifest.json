@@ -1,0 +1,15 @@
+{
+  "domain": "ecl_modbus",
+  "name": "Danfoss ECL Comfort (Modbus)",
+  "codeowners": ["@Taumi007"],
+  "config_flow": true,
+  "connectivity": ["modbus"],
+  "dependencies": ["frontend", "http", "modbus", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/Taumi007/ha-ecl-modbus",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Taumi007/ha-ecl-modbus/issues",
+  "loggers": ["modbus_connection", "tmodbus"],
+  "requirements": [],
+  "version": "0.1.0"
+}

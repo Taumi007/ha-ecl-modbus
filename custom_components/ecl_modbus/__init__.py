@@ -1,0 +1,86 @@
+"""Danfoss ECL Comfort controllers over the shared Modbus connection.
+
+The controller is a Modbus device. This integration does not own a connection:
+it borrows a unit from the ``modbus`` integration (``async_get_unit``), which
+shares one connection per device between every integration that uses it.
+"""
+
+from __future__ import annotations
+
+from homeassistant.components.modbus import async_get_unit
+from homeassistant.const import CONF_HOST, CONF_PORT, Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+from modbus_connection import ModbusTcpParams
+
+from .const import CONF_APPLICATION, CONF_UNIT_ID, DOMAIN, READ_TIMEOUT
+from .coordinator import EclConfigEntry, EclCoordinator, EclRuntimeData
+from .core.applications import APPLICATIONS
+from .panel import async_register_panel, async_unregister_panel
+from .websocket import async_setup_websocket
+
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the websocket commands once."""
+    async_setup_websocket(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
+    """Set up a controller from a config entry."""
+    application = APPLICATIONS.get(entry.data[CONF_APPLICATION])
+    if application is None:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_application",
+            translation_placeholders={"application": entry.data[CONF_APPLICATION]},
+        )
+
+    try:
+        unit = async_get_unit(
+            hass,
+            entry,
+            ModbusTcpParams(host=entry.data[CONF_HOST], port=entry.data[CONF_PORT]),
+            entry.data[CONF_UNIT_ID],
+        )
+    except HomeAssistantError as err:
+        # Another integration holds this device with other link settings.
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="link_settings_in_use",
+            translation_placeholders={"error": str(err)},
+        ) from err
+    unit.require_timeout(READ_TIMEOUT)
+
+    coordinator = EclCoordinator(hass, entry, unit, application)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = EclRuntimeData(coordinator, application)
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_register_panel(hass)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
+    """Unload a config entry."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        others = [
+            e
+            for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            if e.entry_id != entry.entry_id
+        ]
+        if not others:
+            async_unregister_panel(hass)
+    return unloaded
