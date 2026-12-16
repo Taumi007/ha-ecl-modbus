@@ -9,15 +9,16 @@ from __future__ import annotations
 
 from homeassistant.components.modbus import async_get_unit
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from modbus_connection import ModbusTcpParams
 
 from .const import CONF_APPLICATION, CONF_UNIT_ID, DOMAIN, READ_TIMEOUT
 from .coordinator import EclConfigEntry, EclCoordinator, EclRuntimeData
 from .core.applications import APPLICATIONS
+from .entity import unique_id_for
 from .panel import async_register_panel, async_unregister_panel
 from .websocket import async_setup_websocket
 
@@ -66,6 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
     coordinator = EclCoordinator(hass, entry, unit, application)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = EclRuntimeData(coordinator, application)
+    _async_remove_unselected(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_register_panel(hass)
@@ -84,3 +86,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool
         if not others:
             async_unregister_panel(hass)
     return unloaded
+
+
+@callback
+def _async_remove_unselected(hass: HomeAssistant, entry: EclConfigEntry) -> None:
+    """Drop the entities of registers the user no longer reads."""
+    registry = er.async_get(hass)
+    selected = {
+        unique_id_for(entry, r) for r in entry.runtime_data.coordinator.registers
+    }
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id not in selected:
+            registry.async_remove(entity.entity_id)

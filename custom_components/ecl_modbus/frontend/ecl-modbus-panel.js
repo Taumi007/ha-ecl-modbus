@@ -2,6 +2,8 @@
 // Plain ES module, no build step. Structure comes from the `ecl_modbus/get`
 // websocket command, live values from entity states. Every write goes through
 // a confirmation step and the matching select/number service.
+// Admins also get a "Registers" tab that chooses which registers are read
+// (`ecl_modbus/registers`, `ecl_modbus/set_registers`).
 
 const TEXT = {
   en: {
@@ -17,6 +19,21 @@ const TEXT = {
     unavailable: "unavailable",
     on: "on",
     off: "off",
+    tabOverview: "Overview",
+    tabRegisters: "Registers",
+    search: "Search: name or ID",
+    activeCount: "{n} of {total} registers read",
+    defaults: "Defaults",
+    save: "Save and reload",
+    saving: "Saving…",
+    saved: "Saved. The controller was reloaded.",
+    unsaved: "{n} unsaved changes",
+    standard: "default",
+    range: "Range",
+    factory: "Factory",
+    page: "manual p.",
+    registersNote: "Only registers that are switched on are read from the controller and get an entity. Turning one off removes its entity.",
+    nothingFound: "No register matches.",
     groups: {
       general: "General",
       supply: "District heating supply",
@@ -38,6 +55,21 @@ const TEXT = {
     unavailable: "nicht verfügbar",
     on: "an",
     off: "aus",
+    tabOverview: "Übersicht",
+    tabRegisters: "Register",
+    search: "Suchen: Name oder ID",
+    activeCount: "{n} von {total} Registern werden gelesen",
+    defaults: "Standard",
+    save: "Speichern und neu laden",
+    saving: "Speichere…",
+    saved: "Gespeichert. Der Regler wurde neu geladen.",
+    unsaved: "{n} ungespeicherte Änderungen",
+    standard: "Standard",
+    range: "Bereich",
+    factory: "Werk",
+    page: "Anleitung S.",
+    registersNote: "Nur eingeschaltete Register werden vom Regler gelesen und bekommen eine Entität. Ausschalten entfernt die Entität.",
+    nothingFound: "Kein Register gefunden.",
     groups: {
       general: "Allgemein",
       supply: "Fernwärme Bezug",
@@ -208,6 +240,81 @@ const STYLE = `
   .sheet .hint { font-size: 13px; color: var(--secondary-text-color); margin: 8px 0; }
   .sheet .error { color: var(--error-color); margin: 8px 0; }
   .sheet .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .tabs { display: flex; gap: 8px; margin: 4px 0 12px; }
+  .tabs button.active {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: var(--text-primary-color);
+  }
+  .reg-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .reg-tools input {
+    flex: 1 1 220px;
+    min-height: 44px;
+    font: inherit;
+    padding: 0 12px;
+    border: 1px solid var(--divider-color);
+    border-radius: 22px;
+    background: var(--card-background-color);
+    color: var(--primary-text-color);
+    box-sizing: border-box;
+  }
+  .reg-note { font-size: 13px; color: var(--secondary-text-color); margin: 0 4px 12px; }
+  .reg-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 6px 16px;
+    border-top: 1px solid var(--divider-color);
+    cursor: pointer;
+  }
+  .reg-row .text { flex: 1; min-width: 0; }
+  .reg-row .meta { font-size: 12px; color: var(--secondary-text-color); }
+  .reg-row .badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    margin-left: 6px;
+    border-radius: 8px;
+    background: var(--secondary-background-color);
+    color: var(--secondary-text-color);
+  }
+  .toggle {
+    flex: none;
+    position: relative;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: var(--disabled-color, var(--divider-color));
+    transition: background 0.15s;
+  }
+  .toggle::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--card-background-color, #fff);
+    transition: left 0.15s;
+  }
+  .toggle.on { background: var(--primary-color); }
+  .toggle.on::after { left: 21px; }
+  .savebar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 12px;
+    padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
+    background: var(--primary-background-color);
+    border-top: 1px solid var(--divider-color);
+  }
+  .savebar .status { flex: 1; font-size: 13px; color: var(--secondary-text-color); }
+  .savebar .status.error { color: var(--error-color); }
 `;
 
 class EclModbusPanel extends HTMLElement {
@@ -217,6 +324,8 @@ class EclModbusPanel extends HTMLElement {
     this._structure = null;
     this._rows = new Map(); // entity_id -> [{ el, kind }]
     this._loading = false;
+    this._view = "overview";
+    this._reg = null; // { entryId, registers, enabled:Set, saved:Set, filter, status }
   }
 
   set hass(hass) {
@@ -269,12 +378,47 @@ class EclModbusPanel extends HTMLElement {
     toolbar.appendChild(title);
   }
 
+  _isAdmin() {
+    return Boolean(this._hass && this._hass.user && this._hass.user.is_admin);
+  }
+
+  _renderTabs(content) {
+    if (!this._isAdmin()) return;
+    const t = this._t();
+    const tabs = document.createElement("div");
+    tabs.className = "tabs";
+    tabs.setAttribute("role", "tablist");
+    for (const [view, label] of [
+      ["overview", t.tabOverview],
+      ["registers", t.tabRegisters],
+    ]) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(this._view === view));
+      if (this._view === view) b.className = "active";
+      b.addEventListener("click", () => {
+        if (this._view === view) return;
+        this._view = view;
+        this._renderBody();
+        this._updateValues();
+      });
+      tabs.appendChild(b);
+    }
+    content.appendChild(tabs);
+  }
+
   _renderBody() {
     const t = this._t();
     const content = this.shadowRoot.querySelector(".content");
     content.replaceChildren();
     this._rows.clear();
     const controllers = (this._structure && this._structure.controllers) || [];
+    if (controllers.length) this._renderTabs(content);
+    if (controllers.length && this._view === "registers" && this._isAdmin()) {
+      this._renderRegisters(content, controllers);
+      return;
+    }
     if (!controllers.length) {
       const empty = document.createElement("div");
       empty.textContent = this._structure && this._structure.error ? this._structure.error : t.none;
@@ -325,6 +469,236 @@ class EclModbusPanel extends HTMLElement {
       }
       content.appendChild(cards);
     }
+  }
+
+  _renderRegisters(content, controllers) {
+    const t = this._t();
+    const area = document.createElement("div");
+    content.appendChild(area);
+    this._regArea = area;
+    if (!this._reg || !controllers.some((c) => c.entry_id === this._reg.entryId)) {
+      this._reg = { entryId: controllers[0].entry_id, registers: null, filter: "", status: "" };
+    }
+    if (controllers.length > 1) {
+      const pick = document.createElement("div");
+      pick.className = "tabs";
+      for (const c of controllers) {
+        const b = document.createElement("button");
+        b.textContent = c.title;
+        if (c.entry_id === this._reg.entryId) b.className = "active";
+        b.addEventListener("click", () => {
+          this._reg = { entryId: c.entry_id, registers: null, filter: "", status: "" };
+          this._renderBody();
+        });
+        pick.appendChild(b);
+      }
+      content.insertBefore(pick, area);
+    }
+    if (!this._reg.registers) {
+      area.textContent = t.loading;
+      this._loadRegisters();
+      return;
+    }
+    this._drawRegisters();
+  }
+
+  async _loadRegisters() {
+    const reg = this._reg;
+    try {
+      const result = await this._hass.callWS({
+        type: "ecl_modbus/registers",
+        entry_id: reg.entryId,
+      });
+      reg.registers = result.registers;
+      reg.saved = new Set(result.registers.filter((r) => r.enabled).map((r) => r.key));
+      reg.enabled = new Set(reg.saved);
+    } catch (err) {
+      reg.registers = [];
+      reg.saved = new Set();
+      reg.enabled = new Set();
+      reg.status = (err && err.message) || String(err);
+      reg.error = true;
+    }
+    if (this._reg === reg && this._view === "registers") this._drawRegisters();
+  }
+
+  _drawRegisters() {
+    const t = this._t();
+    const reg = this._reg;
+    const area = this._regArea;
+    area.replaceChildren();
+
+    const tools = document.createElement("div");
+    tools.className = "reg-tools";
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = t.search;
+    search.value = reg.filter;
+    search.setAttribute("aria-label", t.search);
+    const defaults = document.createElement("button");
+    defaults.textContent = t.defaults;
+    defaults.addEventListener("click", () => {
+      reg.enabled = new Set(reg.registers.filter((r) => r.default).map((r) => r.key));
+      reg.status = "";
+      this._drawList();
+      this._drawSavebar();
+    });
+    tools.append(search, defaults);
+    const note = document.createElement("div");
+    note.className = "reg-note";
+    note.textContent = t.registersNote;
+    const list = document.createElement("div");
+    list.className = "cards";
+    const savebar = document.createElement("div");
+    savebar.className = "savebar";
+    area.append(tools, note, list, savebar);
+    this._regList = list;
+    this._regSavebar = savebar;
+    search.addEventListener("input", () => {
+      reg.filter = search.value;
+      this._drawList();
+    });
+    this._drawList();
+    this._drawSavebar();
+  }
+
+  _drawList() {
+    const t = this._t();
+    const reg = this._reg;
+    const list = this._regList;
+    list.replaceChildren();
+    const query = reg.filter.trim().toLowerCase();
+    const matches = reg.registers.filter(
+      (r) => !query || r.name.toLowerCase().includes(query) || String(r.pnu).includes(query)
+    );
+    if (!matches.length) {
+      const empty = document.createElement("div");
+      empty.className = "reg-note";
+      empty.textContent = t.nothingFound;
+      list.appendChild(empty);
+      return;
+    }
+    const groups = new Map();
+    for (const r of matches) {
+      if (!groups.has(r.group)) groups.set(r.group, []);
+      groups.get(r.group).push(r);
+    }
+    for (const [group, registers] of groups) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const h2 = document.createElement("h2");
+      h2.textContent = t.groups[group] || group;
+      card.appendChild(h2);
+      for (const r of registers) card.appendChild(this._registerRow(r));
+      list.appendChild(card);
+    }
+  }
+
+  _registerRow(r) {
+    const t = this._t();
+    const reg = this._reg;
+    const row = document.createElement("div");
+    row.className = "reg-row";
+    row.setAttribute("role", "switch");
+    row.tabIndex = 0;
+    const text = document.createElement("div");
+    text.className = "text";
+    const title = document.createElement("div");
+    title.textContent = r.name;
+    if (r.default) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = t.standard;
+      title.appendChild(badge);
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const parts = [`ID ${r.pnu}`];
+    if (r.range) parts.push(`${t.range} ${r.range}${r.unit ? " " + r.unit : ""}`);
+    if (r.factory) parts.push(`${t.factory} ${r.factory}`);
+    if (r.page) parts.push(`${t.page} ${r.page}`);
+    meta.textContent = parts.join(" · ");
+    text.append(title, meta);
+    const toggle = document.createElement("div");
+    toggle.className = "toggle";
+    row.append(text, toggle);
+    const paint = () => {
+      const on = reg.enabled.has(r.key);
+      toggle.classList.toggle("on", on);
+      row.setAttribute("aria-checked", String(on));
+    };
+    const flip = () => {
+      if (reg.enabled.has(r.key)) reg.enabled.delete(r.key);
+      else reg.enabled.add(r.key);
+      reg.status = "";
+      paint();
+      this._drawSavebar();
+    };
+    row.addEventListener("click", flip);
+    row.addEventListener("keydown", (ev) => {
+      if (ev.key === " " || ev.key === "Enter") {
+        ev.preventDefault();
+        flip();
+      }
+    });
+    paint();
+    return row;
+  }
+
+  _changes() {
+    const reg = this._reg;
+    let n = 0;
+    for (const key of reg.enabled) if (!reg.saved.has(key)) n++;
+    for (const key of reg.saved) if (!reg.enabled.has(key)) n++;
+    return n;
+  }
+
+  _drawSavebar() {
+    const t = this._t();
+    const reg = this._reg;
+    const bar = this._regSavebar;
+    bar.replaceChildren();
+    const status = document.createElement("div");
+    const changes = this._changes();
+    status.className = reg.error ? "status error" : "status";
+    status.textContent =
+      reg.status ||
+      (changes
+        ? t.unsaved.replace("{n}", changes)
+        : t.activeCount.replace("{n}", reg.enabled.size).replace("{total}", reg.registers.length));
+    const save = document.createElement("button");
+    save.className = "primary";
+    save.textContent = reg.saving ? t.saving : t.save;
+    save.disabled = !changes || reg.saving;
+    save.addEventListener("click", () => this._saveRegisters());
+    bar.append(status, save);
+  }
+
+  async _saveRegisters() {
+    const t = this._t();
+    const reg = this._reg;
+    // Keep the order of the register map so the stored list is stable.
+    const keys = reg.registers.filter((r) => reg.enabled.has(r.key)).map((r) => r.key);
+    reg.saving = true;
+    reg.error = false;
+    reg.status = "";
+    this._drawSavebar();
+    try {
+      await this._hass.callWS({
+        type: "ecl_modbus/set_registers",
+        entry_id: reg.entryId,
+        registers: keys,
+      });
+      reg.saved = new Set(keys);
+      reg.status = t.saved;
+      // The overview follows the new entities.
+      this._structure = await this._hass.callWS({ type: "ecl_modbus/get" });
+    } catch (err) {
+      reg.status = (err && err.message) || String(err);
+      reg.error = true;
+    }
+    reg.saving = false;
+    if (this._reg === reg && this._view === "registers") this._drawSavebar();
   }
 
   _row(item, controller) {

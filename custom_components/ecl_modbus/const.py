@@ -12,6 +12,7 @@ CONF_UNIT_ID = "unit_id"
 CONF_APPLICATION = "application"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_SLOW_INTERVAL = "slow_interval"
+CONF_REGISTERS = "registers"
 
 DEFAULT_PORT = 502
 DEFAULT_UNIT_ID = 254

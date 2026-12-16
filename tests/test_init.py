@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -175,3 +176,97 @@ async def test_unload(
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     assert config_entry.state is ConfigEntryState.NOT_LOADED
     assert "ecl-modbus" not in hass.data["frontend_panels"]
+
+
+async def test_only_default_registers_are_read(
+    hass: HomeAssistant, config_entry: MockConfigEntry, patch_modbus
+) -> None:
+    """Catalog parameters stay off until the user turns them on."""
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data.coordinator
+    application = config_entry.runtime_data.application
+    assert len(application.registers) > len(coordinator.registers)
+    assert {r.key for r in coordinator.registers} == application.default_keys()
+    assert (
+        er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, "10.10.1.77:502:254_param_11174"
+        )
+        is None
+    )
+
+
+async def test_websocket_registers_and_selection(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The settings page lists every register and changes what is read."""
+    patch_modbus.holding[11173] = 15
+    await _setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {"type": "ecl_modbus/registers", "entry_id": config_entry.entry_id}
+    )
+    msg = await client.receive_json()
+    assert msg["success"]
+    registers = {r["key"]: r for r in msg["result"]["registers"]}
+    motor = registers["param_11174"]
+    assert not motor["enabled"] and not motor["default"]
+    assert motor["pnu"] == 11174 and motor["page"] == 94
+    assert registers["circuit_1_heat_curve"]["enabled"]
+    # Curated registers are named from the translations, not by key.
+    assert registers["circuit_1_heat_curve"]["name"] != "circuit_1_heat_curve"
+
+    # Turn the motor protection on and the outdoor temperature off.
+    enabled = [k for k, r in registers.items() if r["enabled"]]
+    enabled.remove("outdoor_temperature")
+    enabled.append("param_11174")
+    await client.send_json_auto_id(
+        {
+            "type": "ecl_modbus/set_registers",
+            "entry_id": config_entry.entry_id,
+            "registers": enabled,
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.options["registers"] == enabled
+    motor_id = _entity_id(hass, "sensor", "param_11174")
+    state = hass.states.get(motor_id)
+    assert state.state == "15"
+    assert state.attributes["manual_page"] == 94
+    entry = er.async_get(hass).async_get(motor_id)
+    assert entry.entity_category is EntityCategory.DIAGNOSTIC
+    # The entity of the register no longer read is gone.
+    assert (
+        er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, "10.10.1.77:502:254_outdoor_temperature"
+        )
+        is None
+    )
+
+
+async def test_websocket_set_registers_rejects_unknown(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Unknown keys are refused and nothing is stored."""
+    await _setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": "ecl_modbus/set_registers",
+            "entry_id": config_entry.entry_id,
+            "registers": ["nope"],
+        }
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert "registers" not in config_entry.options

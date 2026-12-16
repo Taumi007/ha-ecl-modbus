@@ -22,6 +22,12 @@ such a controller; other applications can be added as register maps.
 - A sidebar panel **ECL** that shows the plant per section and lets you change
   modes and settings, with a confirmation step before anything is written.
   It works in the Home Assistant iPhone app.
+- The full parameter list of P330.15 (106 settings from the Danfoss manual)
+  besides the registers above. Only the registers above are read by default;
+  administrators switch on more in the panel's **Register** tab (search,
+  toggle, save). Switched-on parameters become read-only diagnostic sensors
+  with the setting range, factory setting and manual page as attributes;
+  switching one off removes its entity.
 
 Writes only happen when you change a select or number. Each write is range
 checked before it is sent and read back afterwards; if the controller keeps a
@@ -55,6 +61,11 @@ new entities the old entity IDs if automations, helpers or dashboards use them.
 Addresses in `custom_components/ecl_modbus/core/applications/` are protocol
 addresses; Danfoss documents parameter numbers (PNU), which are one higher.
 Each entity shows both as attributes (`modbus_address`, `pnu`).
+
+The parameter list in `core/applications/p330_catalog.py` is generated from
+the appendix of the Danfoss manual *ECL Comfort 310, Applikation P330*
+(AQ120086463710de-000601, pages 159-170). Those parameters are read only:
+the manual does not say how values such as "AUS" are encoded on Modbus.
 
 ## Development
 

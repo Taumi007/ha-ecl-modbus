@@ -20,6 +20,7 @@ from modbus_connection import (
 )
 
 from .const import (
+    CONF_REGISTERS,
     CONF_SCAN_INTERVAL,
     CONF_SLOW_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
@@ -70,8 +71,10 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.application = application
         self._slow_interval = options.get(CONF_SLOW_INTERVAL, DEFAULT_SLOW_INTERVAL)
         self._last_slow: float | None = None
-        self._fast = tuple(r for r in application.registers if not r.slow)
-        self._slow = tuple(r for r in application.registers if r.slow)
+        self.registers = application.selected(options.get(CONF_REGISTERS))
+        """The registers the user chose to read (defaults until they choose)."""
+        self._fast = tuple(r for r in self.registers if not r.slow)
+        self._slow = tuple(r for r in self.registers if r.slow)
 
     async def _async_update_data(self) -> dict[str, Any]:
         registers: tuple[Register, ...] = self._fast

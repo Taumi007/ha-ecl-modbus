@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_HOST, EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -19,8 +19,8 @@ def unique_id_for(entry: EclConfigEntry, register: Register) -> str:
 
 
 def registers_of(entry: EclConfigEntry, kind: Kind) -> list[Register]:
-    """Return the registers of the entry's application that become ``kind``."""
-    return [r for r in entry.runtime_data.application.registers if r.kind is kind]
+    """Return the selected registers of the entry that become ``kind``."""
+    return [r for r in entry.runtime_data.coordinator.registers if r.kind is kind]
 
 
 class EclEntity(CoordinatorEntity[EclCoordinator]):
@@ -33,9 +33,13 @@ class EclEntity(CoordinatorEntity[EclCoordinator]):
         super().__init__(coordinator)
         entry = coordinator.config_entry
         self.register = register
-        self._attr_translation_key = register.key
+        if register.name:
+            # Catalog parameter: named after the Danfoss manual, shown as diagnostic.
+            self._attr_name = register.name
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        else:
+            self._attr_translation_key = register.key
         self._attr_unique_id = unique_id_for(entry, register)
-        self._attr_entity_registry_enabled_default = register.enabled_default
         if register.icon:
             self._attr_icon = register.icon
         self._attr_device_info = DeviceInfo(
@@ -55,7 +59,15 @@ class EclEntity(CoordinatorEntity[EclCoordinator]):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Show where the value comes from."""
-        return {"pnu": self.register.pnu, "modbus_address": self.register.address}
+        attributes: dict[str, Any] = {
+            "pnu": self.register.pnu,
+            "modbus_address": self.register.address,
+        }
+        if self.register.doc_range is not None:
+            attributes["setting_range"] = self.register.doc_range
+            attributes["factory_setting"] = self.register.doc_default
+            attributes["manual_page"] = self.register.doc_page
+        return attributes
 
     @property
     def available(self) -> bool:

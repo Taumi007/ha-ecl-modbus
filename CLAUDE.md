@@ -10,6 +10,9 @@
 - Register addresses are zero-based protocol addresses; the Danfoss PNU is
   address + 1. Only add registers that are checked against the Danfoss Modbus
   documentation for that application or a working installation, and say which.
+  Catalog parameters (`p330_catalog.py`, generated from the manual) stay
+  read-only and off by default; only `polled_by_default` registers are read
+  until the user selects more in the panel (entry option `registers`).
 - Never write to the controller except from an explicit user action
   (select/number service call). Setup and polling only read
   (`tests/test_init.py::test_no_write_during_setup_and_polling`). Every write is
@@ -20,7 +23,8 @@
 - Sidebar panel: `custom_components/ecl_modbus/frontend/ecl-modbus-panel.js`,
   plain ES module, no build step, HA theme variables only, usable in the HA
   iPhone app (bottom sheet, 44 px touch targets). Structure from the
-  `ecl_modbus/get` websocket command, values from entity states. Check with
+  `ecl_modbus/get` websocket command, values from entity states; the admin-only
+  Register tab uses `ecl_modbus/registers` and `ecl_modbus/set_registers`. Check with
   `node --input-type=module --check < file.js`.
 - Tests: `uv venv -p 3.14 && uv pip install -r requirements_test.txt ruff`,
   then `ruff check .`, `ruff format --check .` and `pytest`. Uses Home

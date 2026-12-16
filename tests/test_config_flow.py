@@ -95,6 +95,9 @@ async def test_options_flow(
 ) -> None:
     """Poll intervals are stored as options."""
     config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry, options={"registers": ["outdoor_temperature"]}
+    )
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
@@ -103,7 +106,12 @@ async def test_options_flow(
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.options == {CONF_SCAN_INTERVAL: 30, CONF_SLOW_INTERVAL: 120}
+    # The register selection made in the panel survives.
+    assert config_entry.options == {
+        "registers": ["outdoor_temperature"],
+        CONF_SCAN_INTERVAL: 30,
+        CONF_SLOW_INTERVAL: 120,
+    }
     coordinator = config_entry.runtime_data.coordinator
     assert coordinator.update_interval.total_seconds() == 30
 

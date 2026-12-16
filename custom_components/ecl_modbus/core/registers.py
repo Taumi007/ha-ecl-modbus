@@ -6,6 +6,7 @@ the codec and the reader can be unit tested on their own.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -73,7 +74,16 @@ class Register:
     minimum: float | None = None
     maximum: float | None = None
     step: float | None = None
-    enabled_default: bool = True
+    polled_by_default: bool = True
+    """Read and shown as an entity unless the user changes the selection."""
+    name: str | None = None
+    """Fixed name (catalog parameters); curated registers use translations."""
+    doc_range: str | None = None
+    """Setting range as the Danfoss manual gives it."""
+    doc_default: str | None = None
+    """Factory setting as the Danfoss manual gives it."""
+    doc_page: int | None = None
+    """Page of the Danfoss manual that describes the parameter."""
 
     @property
     def pnu(self) -> int:
@@ -108,6 +118,18 @@ class Application:
                 return register
         raise KeyError(key)
 
+    def default_keys(self) -> frozenset[str]:
+        """Keys of the registers read when the user selected nothing."""
+        return frozenset(r.key for r in self.registers if r.polled_by_default)
+
+    def selected(self, keys: Iterable[str] | None) -> tuple[Register, ...]:
+        """Return the registers to read for a stored selection.
+
+        ``None`` means the defaults; unknown keys (from an older map) are ignored.
+        """
+        wanted = self.default_keys() if keys is None else frozenset(keys)
+        return tuple(r for r in self.registers if r.key in wanted)
+
     def validate(self) -> None:
         """Raise ``ValueError`` if the map is inconsistent."""
         keys: set[str] = set()
@@ -125,3 +147,11 @@ class Application:
                 raise ValueError(f"number {register.key} needs minimum/maximum/step")
             if register.address < 0 or register.address > 0xFFFF:
                 raise ValueError(f"register {register.key} has a bad address")
+        addresses: dict[int, str] = {}
+        for register in self.registers:
+            for address in range(register.address, register.address + register.count):
+                if address in addresses:
+                    raise ValueError(
+                        f"{register.key} overlaps {addresses[address]} at {address}"
+                    )
+                addresses[address] = register.key

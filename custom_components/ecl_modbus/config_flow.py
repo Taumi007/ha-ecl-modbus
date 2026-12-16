@@ -189,8 +189,12 @@ class EclModbusOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Ask for the poll intervals."""
         if user_input is not None:
+            # Keep the register selection made in the panel.
             return self.async_create_entry(
-                data={key: int(value) for key, value in user_input.items()}
+                data={
+                    **self.config_entry.options,
+                    **{key: int(value) for key, value in user_input.items()},
+                }
             )
         options = self.config_entry.options
         return self.async_show_form(
