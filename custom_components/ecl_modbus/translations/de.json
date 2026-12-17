@@ -255,6 +255,60 @@
     },
     "link_settings_in_use": {
       "message": "Der Regler wird bereits mit anderen Verbindungseinstellungen genutzt: {error}"
+    },
+    "calibration_done": {
+      "message": "Kalibrierung von {circuit} fertig: Xp {xp_before} → {xp}, Tn {tn_before} → {tn}. Die Min. Vorlauftemperatur steht wieder auf dem alten Wert. Details im ECL-Panel, Tab Mischer."
+    },
+    "calibration_aborted": {
+      "message": "Kalibrierung von {circuit} abgebrochen. Min. Vorlauftemperatur, Xp und Tn stehen wieder auf den alten Werten."
+    },
+    "calibration_failed": {
+      "message": "Kalibrierung von {circuit} abgebrochen: {error}. Min. Vorlauftemperatur, Xp und Tn stehen wieder auf den alten Werten."
+    },
+    "calibration_interrupted": {
+      "message": "Kalibrierung von {circuit} wurde unterbrochen (Neustart oder Neuladen). Min. Vorlauftemperatur, Xp und Tn wurden auf die alten Werte zurückgesetzt."
+    },
+    "calibration_restore_failed": {
+      "message": "Kalibrierung von {circuit}: Diese Werte konnten nicht zurückgesetzt werden: {names}. Bitte am Regler oder im ECL-Panel (Tab Sicherung) prüfen."
+    },
+    "circuit_circuit_1": {
+      "message": "Heizkreis 1"
+    },
+    "circuit_master": {
+      "message": "Master-Kreis"
+    },
+    "calibration_error_user": {
+      "message": "vom Benutzer beendet"
+    },
+    "calibration_error_pump_off": {
+      "message": "die Heizkreispumpe ist aus (kein Wärmebedarf)"
+    },
+    "calibration_error_dhw_priority": {
+      "message": "Warmwasser-Vorrang ist aktiv"
+    },
+    "calibration_error_mode": {
+      "message": "der Heizkreis ist nicht im Automatikbetrieb"
+    },
+    "calibration_error_no_readings": {
+      "message": "keine Messwerte vom Regler"
+    },
+    "calibration_error_parameters_unreadable": {
+      "message": "Parameter konnten nicht gelesen werden"
+    },
+    "calibration_error_target_not_moved": {
+      "message": "das Vorlauf-Soll ist der angehobenen Min. Vorlauftemperatur nicht gefolgt"
+    },
+    "calibration_error_target_changed": {
+      "message": "das Vorlauf-Soll hat sich während des Versuchs verändert (Zeitprogramm, Außentemperatur oder eine Begrenzung)"
+    },
+    "calibration_error_above_max_limit": {
+      "message": "der Sprung würde die Max. Vorlauftemperatur überschreiten"
+    },
+    "calibration_error_write_failed": {
+      "message": "Schreiben auf den Regler fehlgeschlagen"
+    },
+    "calibration_suggested": {
+      "message": "Kalibrierung von {circuit} fertig (nur Vorschlag, Xp und Tn unverändert). Die Min. Vorlauftemperatur steht wieder auf dem alten Wert. Der Vorschlag steht im ECL-Panel, Tab Mischer."
     }
   }
 }

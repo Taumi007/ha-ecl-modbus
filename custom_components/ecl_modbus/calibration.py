@@ -1,0 +1,561 @@
+"""Automatic calibration of a mixing circuit.
+
+Started only by the user (panel, after a confirmation). It:
+
+1. reads Xp, Tn, run time, Nz and the flow limits, checks that the circuit
+   draws heat (pump on, no hot water priority, not manual or frost mode) and
+   backs up every parameter;
+2. stores the original values in ``.storage`` before it writes anything, so
+   an interrupted run (restart, reload) is restored at the next setup;
+3. watches the flow for a baseline, then steps the flow target by raising
+   the minimum flow temperature above it, watches the response, adjusts Xp
+   and Tn (``core/calibration.py``), steps back by restoring the minimum
+   flow temperature, watches again and adjusts again; at most four steps,
+   the last one always restores the limit;
+4. ends with the minimum flow temperature as it was. On abort or failure Xp
+   and Tn go back to their original values as well; on success they keep
+   the tuned values (the panel offers to restore the old ones).
+
+In "suggest only" mode Xp and Tn are never written; only the temporary flow
+limit is.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import contextlib
+import time
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
+
+from .const import DOMAIN, LOGGER
+from .core.calibration import (
+    MAX_STEPS,
+    StepWindow,
+    step_finished,
+    step_metrics,
+    step_target,
+    tune,
+)
+from .core.mixer import MixerCircuit, Sample
+
+if TYPE_CHECKING:
+    from .coordinator import EclConfigEntry
+    from .mixer import MixerSampler
+
+BASELINE_SECONDS = 120.0
+HOLD_SECONDS = 180.0
+"""The flow must stay in the band this long for a step to count as settled."""
+STEP_TIMEOUT = 1200.0
+MOVE_TIMEOUT = 90.0
+"""Time the flow target has to follow a new limit."""
+TARGET_TOLERANCE = 1.5
+"""Larger drift of the target during a step means something else changed it."""
+TICK = 1.0
+RESTORE_ATTEMPTS = 3
+RESTORE_DELAY = 5.0
+OK_MODES = ("scheduled", "comfort", "setback")
+
+
+class Aborted(Exception):
+    """The run stops; ``code`` says why."""
+
+    def __init__(self, code: str, **params: Any) -> None:
+        super().__init__(code)
+        self.code = code
+        self.params = params
+
+
+class CalibrationStore:
+    """Original values of a running calibration and the last results."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        """Set up the store."""
+        self._store: Store[dict[str, Any]] = Store(
+            hass, 1, f"{DOMAIN}.{entry_id}.calibration"
+        )
+        self.active: dict[str, Any] | None = None
+        self.last: dict[str, dict[str, Any]] = {}
+
+    async def async_load(self) -> None:
+        """Load the stored state."""
+        data = await self._store.async_load() or {}
+        self.active = data.get("active")
+        self.last = data.get("last", {})
+
+    async def async_save(self) -> None:
+        """Save now: the original values must survive a crash."""
+        await self._store.async_save({"active": self.active, "last": self.last})
+
+
+class Calibration:
+    """One automatic calibration run of one circuit."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: EclConfigEntry,
+        sampler: MixerSampler,
+        *,
+        step: float,
+        suggest_only: bool,
+    ) -> None:
+        """Set up the run; ``start`` begins it."""
+        self.hass = hass
+        self.entry = entry
+        self.sampler = sampler
+        self.circuit: MixerCircuit = sampler.circuit
+        self.step = step
+        self.suggest_only = suggest_only
+        self.status = "running"
+        self.phase = "prepare"
+        self.phase_params: dict[str, Any] = {}
+        self.started = time.time()
+        self.finished: float | None = None
+        self.original: dict[str, float] = {}
+        self.current: dict[str, float] = {}
+        self.steps: list[dict[str, Any]] = []
+        self.live: dict[str, Any] | None = None
+        self.events: list[dict[str, Any]] = []
+        self.result: str | None = None
+        self.suggestion: dict[str, int] = {}
+        self.error: dict[str, Any] | None = None
+        self.restore_failed: list[str] = []
+        self.snapshot_id: str | None = None
+        self._abort = asyncio.Event()
+        self._min_written = False
+        self._remove_listener: Callable[[], None] | None = None
+        self._task: asyncio.Task[None] | None = None
+
+    @property
+    def running(self) -> bool:
+        """Whether the run is still going."""
+        return self.status == "running"
+
+    def as_dict(self) -> dict[str, Any]:
+        """State for the panel."""
+        return {
+            "circuit": self.circuit.key,
+            "status": self.status,
+            "phase": self.phase,
+            "phase_params": self.phase_params,
+            "step": self.step,
+            "suggest_only": self.suggest_only,
+            "started": self.started,
+            "finished": self.finished,
+            "original": self.original,
+            "current": self.current,
+            "steps": self.steps,
+            "live": self.live,
+            "events": self.events,
+            "result": self.result,
+            "suggestion": self.suggestion,
+            "error": self.error,
+            "restore_failed": self.restore_failed,
+            "snapshot_id": self.snapshot_id,
+        }
+
+    @callback
+    def start(self) -> None:
+        """Begin the run in the background."""
+        self._remove_listener = self.sampler.add_listener(
+            lambda message: None, keep_alive=True
+        )
+        self._task = self.entry.async_create_background_task(
+            self.hass,
+            self._run(),
+            f"ecl_modbus calibration {self.circuit.key}",
+            eager_start=False,
+        )
+        self._publish()
+
+    @callback
+    def abort(self) -> None:
+        """Ask the run to stop; it restores the original values."""
+        self._abort.set()
+
+    # Helpers
+
+    def _publish(self) -> None:
+        self.sampler.broadcast({"type": "calibration", "calibration": self.as_dict()})
+
+    def _set_phase(self, phase: str, **params: Any) -> None:
+        self.phase = phase
+        self.phase_params = params
+        self._publish()
+
+    def _event(self, label: str) -> None:
+        self.events.append({"t": round(time.time(), 1), "label": label})
+
+    def _register(self, name: str) -> Any:
+        key = {
+            "min_limit": self.circuit.min_limit,
+            "max_limit": self.circuit.max_limit,
+            **self.circuit.parameter_keys,
+        }[name]
+        return self.entry.runtime_data.application.by_key(key)
+
+    def _valid(self, seconds: float) -> list[Sample]:
+        newest = time.time() - seconds
+        return [
+            s
+            for s in self.sampler.samples
+            if s.t >= newest and s.flow is not None and s.target is not None
+        ]
+
+    def _latest_target(self) -> float:
+        valid = self._valid(30)
+        if not valid:
+            raise Aborted("no_readings")
+        return valid[-1].target  # type: ignore[return-value]
+
+    def _mean_flow(self, seconds: float) -> float:
+        valid = self._valid(seconds)
+        if not valid:
+            raise Aborted("no_readings")
+        return sum(s.flow for s in valid) / len(valid)  # type: ignore[misc]
+
+    def _check_conditions(self) -> None:
+        data = self.entry.runtime_data.coordinator.data or {}
+        if self.circuit.pump and data.get(self.circuit.pump) is False:
+            raise Aborted("pump_off")
+        if self.circuit.dhw_priority and data.get(self.circuit.dhw_priority):
+            raise Aborted("dhw_priority")
+        mode = data.get(self.circuit.mode) if self.circuit.mode else None
+        if mode is not None and mode not in OK_MODES:
+            raise Aborted("mode", mode=mode)
+
+    async def _wait(self, seconds: float) -> None:
+        """Wait, checking for abort, readings and conditions every tick."""
+        deadline = time.monotonic() + seconds
+        while True:
+            if self._abort.is_set():
+                raise Aborted("user")
+            if not self.sampler.running:
+                raise Aborted("no_readings")
+            self._check_conditions()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._abort.wait(), min(TICK, remaining))
+
+    async def _write(self, name: str, value: float) -> None:
+        await self.entry.runtime_data.coordinator.async_write(
+            self._register(name), value
+        )
+        if name == "min_limit":
+            self._min_written = True
+        self.current[name] = value
+        LOGGER.info("Calibration of %s: %s = %s", self.circuit.key, name, value)
+
+    # The run
+
+    async def _run(self) -> None:
+        store: CalibrationStore = self.entry.runtime_data.calibration_store
+        try:
+            await self._prepare(store)
+            await self._baseline()
+            await self._steps()
+            self.status = "done"
+        except Aborted as err:
+            self.status = "aborted" if err.code == "user" else "failed"
+            self.error = {"code": err.code, **err.params}
+        except HomeAssistantError as err:
+            self.status = "failed"
+            self.error = {"code": "write_failed", "message": str(err)}
+        except asyncio.CancelledError:
+            # The entry unloads: the stored original values are restored at
+            # the next setup.
+            self.status = "interrupted"
+            self._cleanup()
+            raise
+        self.live = None
+        await self._restore()
+        self.finished = time.time()
+        self.phase = "finished"
+        self.phase_params = {}
+        store.active = None
+        store.last[self.circuit.key] = self.as_dict()
+        await store.async_save()
+        self._cleanup()
+        self._publish()
+        await self._notify()
+
+    def _cleanup(self) -> None:
+        if self._remove_listener is not None:
+            self._remove_listener()
+            self._remove_listener = None
+
+    async def _prepare(self, store: CalibrationStore) -> None:
+        self._set_phase("prepare")
+        self._check_conditions()
+        names = ("xp", "tn", "runtime", "nz", "min_limit", "max_limit")
+        registers = tuple(self._register(n) for n in names)
+        values = await self.entry.runtime_data.coordinator.async_read_parameters(
+            registers
+        )
+        read = {n: values.get(r.key) for n, r in zip(names, registers, strict=True)}
+        missing = [n for n, v in read.items() if v is None]
+        if missing:
+            raise Aborted("parameters_unreadable", names=", ".join(missing))
+        self.current = dict(read)
+        self.original = {n: read[n] for n in ("min_limit", "xp", "tn")}
+        snapshot = await self.entry.runtime_data.parameters.async_create(
+            self.entry.runtime_data.coordinator
+        )
+        self.snapshot_id = snapshot["id"]
+        store.active = {
+            "circuit": self.circuit.key,
+            "started": self.started,
+            "restore": {self._register(n).key: v for n, v in self.original.items()},
+        }
+        await store.async_save()
+
+    async def _baseline(self) -> None:
+        self._set_phase("baseline", seconds=round(BASELINE_SECONDS))
+        await self._wait(BASELINE_SECONDS)
+        self._latest_target()
+
+    async def _steps(self) -> None:
+        for index in range(MAX_STEPS):
+            up = index % 2 == 0
+            target_before = self._latest_target()
+            if up:
+                value, why = step_target(
+                    target_before, self.step, self.current["max_limit"]
+                )
+                if value is None:
+                    raise Aborted(why or "above_max_limit")
+            else:
+                value = self.original["min_limit"]
+            flow_before = self._mean_flow(30)
+            direction = "up" if up else "down"
+            self._set_phase(f"step_{direction}", index=index + 1, limit=value)
+            t_step = time.time()
+            await self._write("min_limit", value)
+            self._event(f"Min {value:g} °C")
+            target_after = await self._await_target_move(target_before, up)
+            window = StepWindow(
+                direction=direction,
+                t_step=t_step,
+                flow_before=flow_before,
+                target_before=target_before,
+                target_after=target_after,
+                nz=self.current["nz"],
+            )
+            self._set_phase(
+                f"watch_{direction}", index=index + 1, target=round(target_after, 1)
+            )
+            metrics = await self._watch(window)
+            code, changes = tune(
+                metrics,
+                self.current["xp"],
+                self.current["tn"],
+                self.current["runtime"],
+                self.current["nz"],
+            )
+            last = index == MAX_STEPS - 1
+            record = {
+                "index": index + 1,
+                "direction": direction,
+                "metrics": metrics,
+                "code": code,
+                "xp": self.current["xp"],
+                "tn": self.current["tn"],
+                "changes": changes,
+                "applied": False,
+            }
+            self.steps.append(record)
+            self.live = None
+            if changes and not self.suggest_only and not last:
+                self._set_phase("tune", **changes)
+                for name, new in changes.items():
+                    await self._write(name, new)
+                    self._event(f"{'Xp' if name == 'xp' else 'Tn'} {new}")
+                record["applied"] = True
+            if changes and (self.suggest_only or last):
+                self.suggestion = {**self.suggestion, **changes}
+            self._publish()
+            if not up and (code in ("good", "limit_reached") or self.suggest_only):
+                break
+        final = self.steps[-1]
+        if self.suggest_only:
+            self.result = "suggested" if self.suggestion else "good"
+        elif final["code"] in ("good", "limit_reached"):
+            self.result = "converged" if final["code"] == "good" else "limit_reached"
+        else:
+            self.result = "not_converged"
+
+    async def _await_target_move(self, before: float, up: bool) -> float:
+        """Wait until the flow target followed the new limit."""
+        deadline = time.monotonic() + MOVE_TIMEOUT
+        while time.monotonic() < deadline:
+            await self._wait(TICK)
+            target = self._latest_target()
+            moved = target - before if up else before - target
+            if moved >= self.step / 2:
+                # Let the target settle on its new value for a moment.
+                await self._wait(TICK)
+                return self._latest_target()
+        raise Aborted("target_not_moved")
+
+    async def _watch(self, window: StepWindow) -> dict[str, Any]:
+        """Watch the response until it settled, oscillates or times out."""
+        ticks = 0
+        while True:
+            await self._wait(TICK)
+            target = self._latest_target()
+            if abs(target - window.target_after) > TARGET_TOLERANCE:
+                raise Aborted("target_changed", target=round(target, 1))
+            metrics = step_metrics(
+                window, [s for s in self.sampler.samples if s.t >= window.t_step]
+            )
+            self.live = metrics
+            ticks += 1
+            if ticks % 5 == 0:
+                self._publish()
+            if step_finished(metrics, HOLD_SECONDS, STEP_TIMEOUT):
+                return metrics
+
+    async def _restore(self) -> None:
+        """Bring back the limit, and on failure Xp and Tn as well."""
+        wanted: dict[str, float] = {}
+        if (
+            self._min_written
+            and self.current.get("min_limit") != self.original["min_limit"]
+        ):
+            wanted["min_limit"] = self.original["min_limit"]
+        if self.status != "done":
+            for name in ("xp", "tn"):
+                if (
+                    name in self.original
+                    and self.current.get(name) != self.original[name]
+                ):
+                    wanted[name] = self.original[name]
+        if not wanted:
+            return
+        self._set_phase("restore")
+        for name, value in wanted.items():
+            for attempt in range(RESTORE_ATTEMPTS):
+                try:
+                    await self._write(name, value)
+                    break
+                except HomeAssistantError as err:
+                    LOGGER.warning(
+                        "Calibration of %s: restoring %s failed (%s)",
+                        self.circuit.key,
+                        name,
+                        err,
+                    )
+                    if attempt + 1 < RESTORE_ATTEMPTS:
+                        await asyncio.sleep(RESTORE_DELAY)
+            else:
+                self.restore_failed.append(name)
+        if "min_limit" in wanted and "min_limit" not in self.restore_failed:
+            self._event(f"Min {self.original['min_limit']:g} °C")
+
+    async def _notify(self) -> None:
+        if self.restore_failed:
+            key = "calibration_restore_failed"
+        elif self.status == "done" and self.suggest_only:
+            key = "calibration_suggested"
+        else:
+            key = f"calibration_{self.status}"
+        await async_notify(
+            self.hass,
+            self.entry,
+            key,
+            {
+                "circuit": self.circuit.key,
+                "xp": _number(self.current.get("xp")),
+                "tn": _number(self.current.get("tn")),
+                "xp_before": _number(self.original.get("xp")),
+                "tn_before": _number(self.original.get("tn")),
+                "error": (self.error or {}).get("code", ""),
+                "names": ", ".join(self.restore_failed),
+            },
+        )
+
+
+def _number(value: float | None) -> str:
+    if value is None:
+        return "-"
+    return f"{value:g}"
+
+
+async def async_notify(
+    hass: HomeAssistant, entry: EclConfigEntry, key: str, params: dict[str, str]
+) -> None:
+    """Persistent notification from the ``exceptions`` translations."""
+    translations = await async_get_translations(
+        hass, hass.config.language, "exceptions", [DOMAIN]
+    )
+
+    def text(name: str, default: str) -> str:
+        return translations.get(
+            f"component.{DOMAIN}.exceptions.{name}.message", default
+        )
+
+    message = text(key, key)
+    params = dict(params)
+    if "circuit" in params:
+        params["circuit"] = text(f"circuit_{params['circuit']}", params["circuit"])
+    if params.get("error"):
+        params["error"] = text(f"calibration_error_{params['error']}", params["error"])
+    for name, value in params.items():
+        message = message.replace(f"{{{name}}}", value)
+    persistent_notification.async_create(
+        hass,
+        message,
+        title=entry.title,
+        notification_id=f"{DOMAIN}_{entry.entry_id}_calibration",
+    )
+
+
+async def async_restore_interrupted(hass: HomeAssistant, entry: EclConfigEntry) -> None:
+    """Write back the original values of a run that did not finish."""
+    store = entry.runtime_data.calibration_store
+    active = store.active
+    if not active:
+        return
+    application = entry.runtime_data.application
+    coordinator = entry.runtime_data.coordinator
+    failed: list[str] = []
+    for key, value in active["restore"].items():
+        try:
+            await coordinator.async_write(application.by_key(key), value)
+        except (HomeAssistantError, KeyError) as err:
+            LOGGER.warning(
+                "Restoring %s after an interrupted calibration: %s", key, err
+            )
+            failed.append(key)
+    LOGGER.warning(
+        "Calibration of %s was interrupted; original values restored%s",
+        active["circuit"],
+        f" except {', '.join(failed)}" if failed else "",
+    )
+    store.last[active["circuit"]] = {
+        "circuit": active["circuit"],
+        "status": "interrupted",
+        "started": active["started"],
+        "finished": time.time(),
+        "restore_failed": failed,
+        "steps": [],
+        "events": [],
+    }
+    if not failed:
+        store.active = None
+    await store.async_save()
+    await async_notify(
+        hass,
+        entry,
+        "calibration_restore_failed" if failed else "calibration_interrupted",
+        {"circuit": active["circuit"], "names": ", ".join(failed)},
+    )

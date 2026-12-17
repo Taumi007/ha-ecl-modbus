@@ -3,7 +3,9 @@
 // `ecl_modbus/mixer_subscribe` streams one sample per second with an analysis
 // computed in core/mixer.py. Parameters: `ecl_modbus/mixer_parameters`.
 // Writes go through a confirmation step and `ecl_modbus/mixer_write`, which
-// backs up every parameter before it writes one.
+// backs up every parameter before it writes one. The automatic calibration
+// (`mixer_calibrate`, `mixer_calibrate_abort`, `mixer_restore`) runs in Home
+// Assistant (calibration.py); this tab only starts it and shows its state.
 
 const TEXT = {
   en: {
@@ -47,6 +49,7 @@ const TEXT = {
       no_data: "No readings yet.",
       collect_more: "Measure {minutes} more min for an assessment. Heat must be drawn (pump running) while measuring.",
       stable: "Calm: {in_zone} % of the time in the neutral zone. Nothing to do.",
+      no_excitation: "No excitation: the flow stays in the neutral zone ({in_zone} %) and the valve hardly moves, so Xp and Tn cannot be judged. The automatic calibration below creates a step on purpose.",
       acceptable: "Fine: {in_zone} % in the neutral zone, no oscillation.",
       oscillating: "Oscillates: period {period} s, ±{amplitude} K. A higher Xp, and Tn at least 0.85 × the period, calm the control.",
       critical: "Critical oscillation found (Tn = 999): period {period} s at Xp {xp}. Manual p. 96: Tn = 0.85 × period, Xp = 2.2 × Xp.",
@@ -72,6 +75,79 @@ const TEXT = {
       nz: ["Neutral zone Nz", "K", "No valve pulses while the flow is within ±Nz/2."],
       min_pulse: ["Min. pulse", "× 20 ms", "Keep as high as acceptable to spare the actuator."],
     },
+    calibration: "Automatic calibration",
+    calIntro: "Raises the flow target by a step, watches how the mixer follows, adjusts Xp and Tn, steps back down, watches again and adjusts again (at most two rounds). Runs in Home Assistant: the panel may be closed; a notification reports the result.",
+    calStep: "Step",
+    calSuggestOnly: "Suggest only (do not change Xp and Tn)",
+    calStart: "Start calibration",
+    calConfirm: "Start the calibration of {circuit}?",
+    calConfirmPoints: [
+      "A backup of all parameters is taken first.",
+      "The minimum flow temperature is raised to {step} K above the current flow target, later set back to its old value.",
+      "{tuning}",
+      "Takes up to about 90 minutes. Heat must be drawn: it stops when the pump stops, hot water priority starts or the circuit leaves automatic mode, and then sets everything back.",
+    ],
+    calTuning: "Xp and Tn are adjusted after each step and keep the tuned values at the end.",
+    calNoTuning: "Xp and Tn stay as they are; you get a suggestion.",
+    calAbort: "Stop calibration",
+    calAbortConfirm: "Stop the calibration and set the minimum flow temperature, Xp and Tn back?",
+    calRestore: "Restore Xp {xp} and Tn {tn}",
+    calRestoreConfirm: "Set Xp back to {xp} K and Tn to {tn} s?",
+    calRestored: "The old values are back.",
+    calStarted: "Started {time}",
+    calApply: "Apply suggestion",
+    phases: {
+      prepare: "Checking and backing up parameters…",
+      baseline: "Watching the flow before the first step ({seconds} s)…",
+      step_up: "Step {index}: raising the minimum flow temperature to {limit} °C…",
+      step_down: "Step {index}: setting the minimum flow temperature back to {limit} °C…",
+      watch_up: "Step {index}: flow target now {target} °C, waiting until the flow has settled…",
+      watch_down: "Step {index}: flow target now {target} °C, waiting until the flow has settled…",
+      tune: "Writing new control parameters…",
+      restore: "Setting values back…",
+      finished: "Finished.",
+    },
+    directions: { up: "up", down: "down" },
+    stepLine: "Step {index} {direction}: {before} → {after} °C",
+    stepFigures: "dead time {dead} s · rise {rise} s · overshoot {overshoot} % · settled after {settled} s",
+    stepCodes: {
+      good: "good",
+      limit_reached: "at the limit of the setting range",
+      oscillating: "oscillates",
+      overshoot_high: "overshoots strongly",
+      overshoot: "overshoots",
+      offset: "does not reach the target",
+      slow: "slow",
+    },
+    applied: "set",
+    suggested: "suggested",
+    results: {
+      converged: "Done: the circuit now follows a step calmly.",
+      limit_reached: "Done: further changes would leave the setting range.",
+      not_converged: "Done, but not fully calm yet. The last suggestion was not written; run the calibration again or apply it by hand.",
+      suggested: "Suggestion ready; Xp and Tn were not changed.",
+      good: "The current setting is good; nothing to change.",
+    },
+    statuses: {
+      aborted: "Stopped by you. Everything was set back.",
+      failed: "Stopped: {error}. Everything was set back.",
+      interrupted: "Interrupted by a restart or reload. The old values were set back.",
+    },
+    restoreFailed: "Could not set back: {names}. Please check at the controller.",
+    calErrors: {
+      user: "stopped by you",
+      pump_off: "the circuit pump is off (no heat demand)",
+      dhw_priority: "hot water priority is active",
+      mode: "the circuit is not in automatic mode",
+      no_readings: "no readings from the controller",
+      parameters_unreadable: "parameters could not be read",
+      target_not_moved: "the flow target did not follow the raised minimum flow temperature",
+      target_changed: "the flow target changed during the test (schedule, outdoor temperature or a limit)",
+      above_max_limit: "the step would exceed the maximum flow temperature",
+      write_failed: "writing to the controller failed",
+    },
+    before: "before",
+    after: "after",
     tools: "Calculators",
     runtimeCalc: "Valve run time (manual p. 94)",
     seat: "Seat valve",
@@ -137,6 +213,7 @@ const TEXT = {
       no_data: "Noch keine Messwerte.",
       collect_more: "Noch {minutes} min messen, dann gibt es eine Bewertung. Während der Messung muss Wärme abgenommen werden (Pumpe läuft).",
       stable: "Ruhig: {in_zone} % der Zeit in der Neutralzone. Nichts zu tun.",
+      no_excitation: "Keine Anregung: Der Vorlauf bleibt in der Neutralzone ({in_zone} %) und das Ventil bewegt sich kaum, so lassen sich Xp und Tn nicht beurteilen. Die automatische Kalibrierung unten erzeugt gezielt einen Sprung.",
       acceptable: "In Ordnung: {in_zone} % in der Neutralzone, keine Schwingung.",
       oscillating: "Schwingt: Periode {period} s, ±{amplitude} K. Ein höheres Xp und Tn mindestens 0,85 × Periode beruhigen die Regelung.",
       critical: "Kritische Schwingung gefunden (Tn = 999): Periode {period} s bei Xp {xp}. Handbuch S. 96: Tn = 0,85 × Periode, Xp = 2,2 × Xp.",
@@ -162,6 +239,79 @@ const TEXT = {
       nz: ["Neutralzone Nz", "K", "Keine Ventilimpulse, solange der Vorlauf innerhalb ±Nz/2 liegt."],
       min_pulse: ["Min. Stellimpuls", "× 20 ms", "So hoch wie vertretbar, das schont den Antrieb."],
     },
+    calibration: "Automatische Kalibrierung",
+    calIntro: "Hebt das Vorlauf-Soll um einen Sprung an, beobachtet, wie der Mischer folgt, passt Xp und Tn an, stellt zurück, beobachtet wieder und passt ggf. nach (höchstens zwei Runden). Läuft in Home Assistant: Das Panel darf geschlossen werden, am Ende kommt eine Meldung.",
+    calStep: "Sprung",
+    calSuggestOnly: "Nur vorschlagen (Xp und Tn nicht ändern)",
+    calStart: "Kalibrierung starten",
+    calConfirm: "Kalibrierung von {circuit} starten?",
+    calConfirmPoints: [
+      "Zuerst wird eine Sicherung aller Parameter angelegt.",
+      "Die Min. Vorlauftemperatur wird vorübergehend {step} K über das aktuelle Vorlauf-Soll gesetzt und danach auf den alten Wert zurückgestellt.",
+      "{tuning}",
+      "Dauer bis etwa 90 Minuten. Es muss Wärme abgenommen werden: Bei Pumpe aus, Warmwasser-Vorrang oder ohne Automatikbetrieb bricht sie ab und stellt alles zurück.",
+    ],
+    calTuning: "Xp und Tn werden nach jedem Sprung angepasst und behalten am Ende die neuen Werte.",
+    calNoTuning: "Xp und Tn bleiben unverändert, du bekommst einen Vorschlag.",
+    calAbort: "Kalibrierung abbrechen",
+    calAbortConfirm: "Kalibrierung abbrechen und Min. Vorlauftemperatur, Xp und Tn zurückstellen?",
+    calRestore: "Xp {xp} und Tn {tn} wiederherstellen",
+    calRestoreConfirm: "Xp auf {xp} K und Tn auf {tn} s zurückstellen?",
+    calRestored: "Die alten Werte sind wieder eingestellt.",
+    calStarted: "Gestartet {time}",
+    calApply: "Vorschlag übernehmen",
+    phases: {
+      prepare: "Prüfe und sichere Parameter…",
+      baseline: "Beobachte den Vorlauf vor dem ersten Sprung ({seconds} s)…",
+      step_up: "Sprung {index}: Min. Vorlauftemperatur auf {limit} °C…",
+      step_down: "Sprung {index}: Min. Vorlauftemperatur zurück auf {limit} °C…",
+      watch_up: "Sprung {index}: Vorlauf-Soll jetzt {target} °C, warte bis der Vorlauf eingeschwungen ist…",
+      watch_down: "Sprung {index}: Vorlauf-Soll jetzt {target} °C, warte bis der Vorlauf eingeschwungen ist…",
+      tune: "Schreibe neue Regelparameter…",
+      restore: "Stelle Werte zurück…",
+      finished: "Fertig.",
+    },
+    directions: { up: "hoch", down: "runter" },
+    stepLine: "Sprung {index} {direction}: {before} → {after} °C",
+    stepFigures: "Totzeit {dead} s · Anstieg {rise} s · Überschwingen {overshoot} % · ausgeregelt nach {settled} s",
+    stepCodes: {
+      good: "gut",
+      limit_reached: "am Rand des Einstellbereichs",
+      oscillating: "schwingt",
+      overshoot_high: "überschwingt stark",
+      overshoot: "überschwingt",
+      offset: "erreicht das Soll nicht",
+      slow: "träge",
+    },
+    applied: "gesetzt",
+    suggested: "Vorschlag",
+    results: {
+      converged: "Fertig: Der Kreis folgt einem Sprung jetzt ruhig.",
+      limit_reached: "Fertig: Weitere Änderungen lägen außerhalb des Einstellbereichs.",
+      not_converged: "Fertig, aber noch nicht ganz ruhig. Der letzte Vorschlag wurde nicht geschrieben; Kalibrierung erneut starten oder von Hand übernehmen.",
+      suggested: "Vorschlag fertig; Xp und Tn wurden nicht verändert.",
+      good: "Die aktuelle Einstellung ist gut, nichts zu ändern.",
+    },
+    statuses: {
+      aborted: "Von dir abgebrochen. Alles wurde zurückgestellt.",
+      failed: "Abgebrochen: {error}. Alles wurde zurückgestellt.",
+      interrupted: "Durch Neustart oder Neuladen unterbrochen. Die alten Werte wurden zurückgestellt.",
+    },
+    restoreFailed: "Konnte nicht zurückstellen: {names}. Bitte am Regler prüfen.",
+    calErrors: {
+      user: "von dir beendet",
+      pump_off: "die Heizkreispumpe ist aus (kein Wärmebedarf)",
+      dhw_priority: "Warmwasser-Vorrang ist aktiv",
+      mode: "der Heizkreis ist nicht im Automatikbetrieb",
+      no_readings: "keine Messwerte vom Regler",
+      parameters_unreadable: "Parameter konnten nicht gelesen werden",
+      target_not_moved: "das Vorlauf-Soll ist der angehobenen Min. Vorlauftemperatur nicht gefolgt",
+      target_changed: "das Vorlauf-Soll hat sich während des Versuchs verändert (Zeitprogramm, Außentemperatur oder Begrenzung)",
+      above_max_limit: "der Sprung würde die Max. Vorlauftemperatur überschreiten",
+      write_failed: "Schreiben auf den Regler fehlgeschlagen",
+    },
+    before: "vorher",
+    after: "nachher",
     tools: "Rechner",
     runtimeCalc: "M Laufzeit berechnen (Handbuch S. 94)",
     seat: "Sitzventil",
@@ -256,6 +406,13 @@ export const STYLE = `
   .mx-ok { color: var(--success-color, var(--primary-color)); font-size: 13px; margin-top: 8px; }
   .mx-error { color: var(--error-color); font-size: 13px; margin-top: 8px; }
   .mx-card h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 500; }
+  .mx-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-size: 14px; }
+  .mx-phase { font-size: 15px; margin: 4px 0 8px; }
+  .mx-steps-list { display: grid; gap: 6px; margin: 8px 0; }
+  .mx-step { padding: 6px 0; border-top: 1px solid var(--divider-color); font-size: 13px; }
+  .mx-step:first-child { border-top: none; }
+  .mx-step .meta { color: var(--secondary-text-color); }
+  .mx-sheet-list { margin: 0 0 8px; padding-left: 20px; font-size: 13px; color: var(--secondary-text-color); }
 `;
 
 function fill(template, params) {
@@ -293,6 +450,9 @@ export class MixerWorkshop {
     this._marks = []; // { t, label }
     this._window = 15;
     this._message = null; // { ok, text }
+    this._cal = null; // calibration state from Home Assistant
+    this._calStep = 4;
+    this._calSuggestOnly = false;
     this._calc = { kind: "seat", stroke: "", speedMm: "", angle: "", speedDeg: "", period: "", xpCrit: "" };
     this._root = null;
     this._resize = new ResizeObserver(() => this._drawChart());
@@ -346,6 +506,7 @@ export class MixerWorkshop {
     this._marks = [];
     this._stopReason = null;
     this._message = null;
+    this._cal = null;
     this._readParameters();
   }
 
@@ -363,6 +524,7 @@ export class MixerWorkshop {
       if (entryId !== this._entryId || circuit !== this._circuit) return;
       this._params = result.parameters;
       this._paramStatus = null;
+      this._setCalibration(result.calibration || null);
     } catch (err) {
       this._paramStatus = { error: (err && err.message) || String(err) };
     }
@@ -400,6 +562,7 @@ export class MixerWorkshop {
 
   _onEvent(event) {
     if (event.type === "init") {
+      if (event.calibration) this._setCalibration(event.calibration);
       this._samples = event.samples || [];
       this._analysis = event.analysis || {};
       this._started = event.started;
@@ -417,6 +580,9 @@ export class MixerWorkshop {
       this._stopReason = event.reason;
       this._stop();
       this._renderBar();
+    } else if (event.type === "calibration") {
+      this._setCalibration(event.calibration);
+      this._drawChart();
     } else if (event.type === "error") {
       this._message = { ok: false, text: fill(this._t().failed, { error: event.message }) };
     }
@@ -504,6 +670,13 @@ export class MixerWorkshop {
     advice.appendChild(this._advice);
     this._root.appendChild(advice);
 
+    // Automatic calibration
+    const cal = el("div", "card mx-card");
+    cal.appendChild(el("h2", "", t.calibration));
+    this._calBody = el("div", "body");
+    cal.appendChild(this._calBody);
+    this._root.appendChild(cal);
+
     // Parameters
     const params = el("div", "card mx-card");
     params.appendChild(el("h2", "", t.parameters));
@@ -524,6 +697,7 @@ export class MixerWorkshop {
     this._renderAdvice();
     this._renderParams();
     this._renderCalc();
+    this._renderCalibration();
   }
 
   _duration(seconds) {
@@ -681,13 +855,20 @@ export class MixerWorkshop {
         if (s.close) root.appendChild(svg("rect", { x: x(s.t), y: valveMid + 1, width: barWidth, height: valveBottom - valveMid - 1, fill: "var(--secondary-text-color)" }));
       }
       // Parameter changes made here
-      for (const mark of this._marks) {
-        if (mark.t < x0) continue;
+      const marks = [...this._marks, ...((this._cal && this._cal.events) || [])].sort((a, b) => a.t - b.t);
+      marks.forEach((mark, i) => {
+        if (mark.t < x0) return;
         root.appendChild(svg("line", { x1: x(mark.t), x2: x(mark.t), y1: top, y2: valveBottom, stroke: "var(--secondary-text-color)", "stroke-dasharray": "2 3" }));
-        const label = svg("text", { x: x(mark.t) + 4, y: top + 10 });
+        // Labels of close marks are staggered so they do not overlap.
+        const nearRight = x(mark.t) > width - right - 80;
+        const label = svg("text", {
+          x: x(mark.t) + (nearRight ? -4 : 4),
+          y: top + 10 + (i % 3) * 12,
+          "text-anchor": nearRight ? "end" : "start",
+        });
         label.textContent = mark.label;
         root.appendChild(label);
-      }
+      });
     }
 
     // Hover: crosshair and tooltip at the nearest sample
@@ -772,6 +953,267 @@ export class MixerWorkshop {
     this._figures.appendChild(grid);
     const ms = this._params.min_pulse ? this._params.min_pulse * 20 : null;
     this._figures.appendChild(el("div", "mx-note", fill(t.pulseNote, { ms })));
+  }
+
+  _setCalibration(cal) {
+    const wasRunning = this._cal && this._cal.status === "running";
+    this._cal = cal;
+    if (cal && cal.status === "running" && !this._unsub) {
+      // A calibration runs: show its readings.
+      this._start();
+      return;
+    }
+    if (wasRunning && cal && cal.status !== "running") this._readParameters();
+    this._renderCalibration();
+  }
+
+  _calError(error) {
+    const t = this._t();
+    if (!error) return "";
+    return t.calErrors[error.code] || error.message || error.code;
+  }
+
+  _stepText(step) {
+    const t = this._t();
+    const m = step.metrics || {};
+    const line = fill(t.stepLine, {
+      index: step.index,
+      direction: t.directions[step.direction] || step.direction,
+      before: this._num(m.target_before),
+      after: this._num(m.target_after),
+    });
+    const figures = fill(t.stepFigures, {
+      dead: m.dead_time,
+      rise: m.rise,
+      overshoot: m.overshoot,
+      settled: m.settled,
+    });
+    const box = el("div", "mx-step");
+    box.appendChild(el("div", "", `${line}: ${t.stepCodes[step.code] || step.code}`));
+    box.appendChild(el("div", "meta", figures));
+    const changes = Object.entries(step.changes || {});
+    if (changes.length) {
+      const what = changes
+        .map(([name, value]) => `${name === "xp" ? "Xp" : "Tn"} ${this._num(step[name])} → ${this._num(value)}`)
+        .join(", ");
+      box.appendChild(el("div", "meta", `${what} (${step.applied ? t.applied : t.suggested})`));
+    }
+    return box;
+  }
+
+  _renderCalibration() {
+    if (!this._calBody) return;
+    const t = this._t();
+    const body = this._calBody;
+    body.replaceChildren();
+    const cal = this._cal;
+    const running = cal && cal.status === "running";
+
+    if (running) {
+      if (cal.started) body.appendChild(el("div", "mx-note", fill(t.calStarted, { time: this._time(cal.started) })));
+      body.appendChild(el("div", "mx-phase", fill(t.phases[cal.phase] || cal.phase, cal.phase_params || {})));
+      if (cal.live && cal.live.t90 !== undefined) {
+        body.appendChild(
+          el("div", "mx-note", fill(t.stepFigures, {
+            dead: cal.live.dead_time,
+            rise: cal.live.rise,
+            overshoot: cal.live.overshoot,
+            settled: cal.live.settled,
+          }))
+        );
+      }
+    } else if (cal) {
+      let text;
+      if (cal.status === "done") text = t.results[cal.result] || cal.result;
+      else text = fill(t.statuses[cal.status] || cal.status, { error: this._calError(cal.error) });
+      body.appendChild(el("div", "mx-phase", text));
+      if (cal.restore_failed && cal.restore_failed.length) {
+        body.appendChild(el("div", "mx-error", fill(t.restoreFailed, { names: cal.restore_failed.join(", ") })));
+      }
+      const o = cal.original || {};
+      const c = cal.current || {};
+      if (cal.status === "done" && o.xp !== undefined) {
+        const changed = o.xp !== c.xp || o.tn !== c.tn;
+        body.appendChild(el("div", "mx-note", `Xp ${this._num(o.xp)} → ${this._num(c.xp)} K · Tn ${this._num(o.tn)} → ${this._num(c.tn)} s`));
+        const actions = el("div", "mx-bar");
+        if (changed && !cal.restored) {
+          const restore = el("button", "", fill(t.calRestore, { xp: this._num(o.xp), tn: this._num(o.tn) }));
+          restore.addEventListener("click", () => this._confirmRestore(o));
+          actions.appendChild(restore);
+        }
+        const suggestion = Object.entries(cal.suggestion || {});
+        for (const [name, value] of suggestion) {
+          if (this._params[name] === value) continue;
+          const apply = el("button", "", fill(t.apply, {
+            name: t.params[name][0],
+            from: this._paramText(name, this._params[name]),
+            to: this._paramText(name, value),
+          }));
+          apply.addEventListener("click", () => this._confirm(name, value));
+          actions.appendChild(apply);
+        }
+        if (actions.children.length) body.appendChild(actions);
+      }
+    }
+
+    if (cal && cal.steps && cal.steps.length) {
+      const list = el("div", "mx-steps-list");
+      for (const step of cal.steps) list.appendChild(this._stepText(step));
+      body.appendChild(list);
+    }
+
+    if (running) {
+      const abort = el("button", "", t.calAbort);
+      abort.addEventListener("click", () => this._confirmAbort());
+      const actions = el("div", "mx-bar");
+      actions.appendChild(abort);
+      body.appendChild(actions);
+      return;
+    }
+
+    body.appendChild(el("div", "mx-note", t.calIntro));
+    const steps = el("div", "tabs");
+    steps.setAttribute("aria-label", t.calStep);
+    steps.style.alignItems = "center";
+    steps.appendChild(el("span", "mx-note", t.calStep));
+    for (const size of [3, 4, 6]) {
+      const b = el("button", size === this._calStep ? "active" : "", `${size} K`);
+      b.addEventListener("click", () => {
+        this._calStep = size;
+        this._renderCalibration();
+      });
+      steps.appendChild(b);
+    }
+    body.appendChild(steps);
+    const toggle = el("div", "mx-toggle");
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-checked", String(this._calSuggestOnly));
+    toggle.tabIndex = 0;
+    const knob = el("span", this._calSuggestOnly ? "toggle on" : "toggle");
+    toggle.append(knob, document.createTextNode(t.calSuggestOnly));
+    const flip = () => {
+      this._calSuggestOnly = !this._calSuggestOnly;
+      this._renderCalibration();
+    };
+    toggle.addEventListener("click", flip);
+    toggle.addEventListener("keydown", (ev) => {
+      if (ev.key === " " || ev.key === "Enter") {
+        ev.preventDefault();
+        flip();
+      }
+    });
+    body.appendChild(toggle);
+    const start = el("button", "primary", t.calStart);
+    start.disabled = this._params.xp === undefined || this._params.xp === null;
+    start.addEventListener("click", () => this._confirmStart());
+    const actions = el("div", "mx-bar");
+    actions.appendChild(start);
+    body.appendChild(actions);
+  }
+
+  _confirmStart() {
+    const t = this._t();
+    const { sheet, close } = this._sheet();
+    sheet.appendChild(el("h3", "", fill(t.calConfirm, { circuit: t.circuits[this._circuit] || this._circuit })));
+    const list = el("ul", "mx-sheet-list");
+    for (const point of t.calConfirmPoints) {
+      list.appendChild(el("li", "", fill(point, {
+        step: this._calStep,
+        tuning: this._calSuggestOnly ? t.calNoTuning : t.calTuning,
+      })));
+    }
+    sheet.appendChild(list);
+    const error = el("div", "error");
+    const actions = el("div", "actions");
+    const back = el("button", "", t.cancel);
+    back.addEventListener("click", close);
+    const go = el("button", "primary", t.calStart);
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      back.disabled = true;
+      try {
+        const result = await this._hass.callWS({
+          type: "ecl_modbus/mixer_calibrate",
+          entry_id: this._entryId,
+          circuit: this._circuit,
+          step: this._calStep,
+          suggest_only: this._calSuggestOnly,
+        });
+        close();
+        this._setCalibration(result.calibration);
+      } catch (err) {
+        error.textContent = (err && err.message) || String(err);
+        go.disabled = false;
+        back.disabled = false;
+      }
+    });
+    actions.append(back, go);
+    sheet.append(error, actions);
+  }
+
+  _confirmAbort() {
+    const t = this._t();
+    const { sheet, close } = this._sheet();
+    sheet.appendChild(el("h3", "", t.calAbortConfirm));
+    const error = el("div", "error");
+    const actions = el("div", "actions");
+    const back = el("button", "", t.cancel);
+    back.addEventListener("click", close);
+    const stop = el("button", "primary", t.calAbort);
+    stop.addEventListener("click", async () => {
+      stop.disabled = true;
+      try {
+        await this._hass.callWS({
+          type: "ecl_modbus/mixer_calibrate_abort",
+          entry_id: this._entryId,
+          circuit: this._circuit,
+        });
+        close();
+      } catch (err) {
+        error.textContent = (err && err.message) || String(err);
+        stop.disabled = false;
+      }
+    });
+    actions.append(back, stop);
+    sheet.append(error, actions);
+  }
+
+  _confirmRestore(original) {
+    const t = this._t();
+    const { sheet, close } = this._sheet();
+    sheet.appendChild(el("h3", "", fill(t.calRestoreConfirm, { xp: this._num(original.xp), tn: this._num(original.tn) })));
+    sheet.appendChild(el("div", "hint", t.confirmNote));
+    const error = el("div", "error");
+    const actions = el("div", "actions");
+    const back = el("button", "", t.cancel);
+    back.addEventListener("click", close);
+    const write = el("button", "primary", t.write);
+    write.addEventListener("click", async () => {
+      write.disabled = true;
+      back.disabled = true;
+      write.textContent = t.writing;
+      try {
+        const result = await this._hass.callWS({
+          type: "ecl_modbus/mixer_restore",
+          entry_id: this._entryId,
+          circuit: this._circuit,
+        });
+        this._params = result.parameters;
+        this._cal = { ...this._cal, restored: true };
+        this._message = { ok: true, text: t.calRestored };
+        close();
+        this._renderBar();
+        this._renderParams();
+        this._renderCalibration();
+      } catch (err) {
+        error.textContent = (err && err.message) || String(err);
+        write.disabled = false;
+        back.disabled = false;
+        write.textContent = t.write;
+      }
+    });
+    actions.append(back, write);
+    sheet.append(error, actions);
   }
 
   _paramText(name, value) {

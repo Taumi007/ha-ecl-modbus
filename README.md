@@ -47,6 +47,17 @@ such a controller; other applications can be added as register maps.
   tuning by critical oscillation (Tn = 0.85 x period, Xp = 2.2 x Xp).
   Writing a suggested or edited value asks for confirmation and takes a
   parameter backup first.
+- Automatic calibration (same tab): one click (and a confirmation) starts a
+  run in Home Assistant that raises the flow target by a step (3, 4 or 6 K,
+  by setting the minimum flow temperature above it), watches the response
+  (dead time, rise, overshoot, settling, oscillation), adjusts Xp and Tn,
+  steps back by restoring the minimum flow temperature, watches again and
+  adjusts again; at most four steps. It stops and sets everything back when
+  the pump stops, hot water priority starts, the circuit leaves automatic
+  mode or the target moves for another reason. The original values are kept
+  in `.storage`, so a run cut off by a restart is set back at the next start.
+  A notification reports the result; the old Xp/Tn can be restored with one
+  button. "Suggest only" leaves Xp and Tn untouched.
 - The full parameter list of P330.15 (106 settings from the Danfoss manual)
   besides the registers above. Only the registers above are read by default;
   administrators switch on more in the panel's **Register** tab (search,

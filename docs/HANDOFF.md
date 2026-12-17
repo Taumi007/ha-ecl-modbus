@@ -1,6 +1,6 @@
 # Handover
 
-## State (0.5.0)
+## State (0.6.0)
 
 - Integration for ECL Comfort 310, application P330.15, over the shared Modbus
   connection. Config flow (user, reconfigure), options flow (poll intervals),
@@ -28,10 +28,20 @@
   "Mischer" in `frontend/ecl-modbus-mixer.js`, loaded on demand; its texts
   live in that module. The relays are sampled once a second, so pulses
   shorter than that can be missed (min. pulse is value x 20 ms, manual p. 95).
-- Package 3 done in 0.4.0. Next: package 4, guided Ziegler-Nichols (manual
-  p. 96) and automatic step-response calibration, shadow mode first,
-  restore on abort. The workshop's "critical" advice (Tn = 999 and a steady
-  oscillation) is the measuring half of it.
+- Package 3 done in 0.4.0.
+- Package 4 (0.6.0), automatic calibration: `core/calibration.py` (step
+  metrics, `tune` rules, pure) and `calibration.py` (`Calibration` run as an
+  entry background task, `CalibrationStore` in `.storage` with the original
+  min. flow temperature/Xp/Tn of a running calibration and the last result
+  per circuit, `async_restore_interrupted` at setup). Steps are made with
+  the circuit's "Min. Temperatur" (11177 / 15177): the flow target becomes
+  max(heat curve, limit). Websocket `mixer_calibrate`, `mixer_calibrate_abort`,
+  `mixer_restore`; state is pushed as `calibration` events on the
+  `mixer_subscribe` stream and returned by `mixer_parameters`. Not yet run
+  on the owner's controller; tuning factors are first guesses (oscillating
+  Xp x1.5, overshoot > 25 % Xp x1.3 Tn x1.2, > 10 % Xp x1.15, slow Xp x0.8,
+  offset Xp x0.9 Tn x0.7). The passive measurement now says "no
+  excitation" when the flow stays in the neutral zone without pulses.
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
   slow cycle, off by default. Since 0.4.0 numbers or selects (writable):

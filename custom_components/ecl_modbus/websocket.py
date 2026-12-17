@@ -11,7 +11,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 import voluptuous as vol
 
+from .calibration import Calibration
 from .const import CONF_REGISTERS, DOMAIN
+from .core.calibration import DEFAULT_STEP, STEP_RANGE
 from .core.mixer import circuit_by_key, circuits_for
 from .core.registers import GROUP_ORDER, Kind
 from .entity import (
@@ -47,6 +49,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_mixer_subscribe)
     websocket_api.async_register_command(hass, ws_mixer_parameters)
     websocket_api.async_register_command(hass, ws_mixer_write)
+    websocket_api.async_register_command(hass, ws_mixer_calibrate)
+    websocket_api.async_register_command(hass, ws_mixer_calibrate_abort)
+    websocket_api.async_register_command(hass, ws_mixer_restore)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get"})
@@ -436,7 +441,20 @@ async def ws_mixer_parameters(
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "read_failed", str(err))
         return
-    connection.send_result(msg["id"], {"parameters": sampler.parameters})
+    connection.send_result(
+        msg["id"],
+        {
+            "parameters": sampler.parameters,
+            "calibration": _calibration_state(entry, sampler),
+        },
+    )
+
+
+def _calibration_state(entry: Any, sampler: MixerSampler) -> dict[str, Any] | None:
+    """The running calibration of a circuit, else its last result."""
+    if sampler.calibration is not None and sampler.calibration.running:
+        return sampler.calibration.as_dict()
+    return entry.runtime_data.calibration_store.last.get(sampler.circuit.key)
 
 
 @websocket_api.websocket_command(
@@ -482,3 +500,109 @@ async def ws_mixer_write(
         msg["id"],
         {"parameters": sampler.parameters, "snapshot_id": snapshot["id"]},
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_calibrate",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+        vol.Optional("step", default=DEFAULT_STEP): vol.All(
+            vol.Coerce(float), vol.Range(min=STEP_RANGE[0], max=STEP_RANGE[1])
+        ),
+        vol.Optional("suggest_only", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_mixer_calibrate(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Start an automatic calibration (the user confirmed it in the panel)."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    sampler = None if entry is None else _sampler(entry, msg["circuit"])
+    if sampler is None:
+        connection.send_error(msg["id"], "not_found", "Unknown controller or circuit")
+        return
+    runtime = entry.runtime_data
+    busy = any(
+        s.calibration is not None and s.calibration.running
+        for s in runtime.samplers.values()
+    )
+    if busy or runtime.calibration_store.active:
+        connection.send_error(msg["id"], "busy", "A calibration is already running")
+        return
+    calibration = Calibration(
+        hass, entry, sampler, step=msg["step"], suggest_only=msg["suggest_only"]
+    )
+    sampler.calibration = calibration
+    calibration.start()
+    connection.send_result(msg["id"], {"calibration": calibration.as_dict()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_calibrate_abort",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_mixer_calibrate_abort(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Stop a calibration; it restores the original values itself."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    sampler = None if entry is None else _sampler(entry, msg["circuit"])
+    if sampler is None or sampler.calibration is None:
+        connection.send_error(msg["id"], "not_found", "No calibration")
+        return
+    sampler.calibration.abort()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_restore",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mixer_restore(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Write back Xp and Tn as they were before the last calibration."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    sampler = None if entry is None else _sampler(entry, msg["circuit"])
+    if sampler is None:
+        connection.send_error(msg["id"], "not_found", "Unknown controller or circuit")
+        return
+    runtime = entry.runtime_data
+    last = runtime.calibration_store.last.get(sampler.circuit.key) or {}
+    original = last.get("original") or {}
+    if not {"xp", "tn"} <= original.keys() or (
+        sampler.calibration is not None and sampler.calibration.running
+    ):
+        connection.send_error(msg["id"], "not_found", "Nothing to restore")
+        return
+    try:
+        await runtime.parameters.async_create(runtime.coordinator)
+        for name in ("xp", "tn"):
+            register = runtime.application.by_key(sampler.circuit.parameter_keys[name])
+            await runtime.coordinator.async_write(register, original[name])
+        await sampler.async_read_parameters()
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "write_failed", str(err))
+        return
+    last["restored"] = True
+    await runtime.calibration_store.async_save()
+    connection.send_result(msg["id"], {"parameters": sampler.parameters})

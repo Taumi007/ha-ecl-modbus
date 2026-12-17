@@ -45,6 +45,12 @@ class MixerCircuit:
     runtime: str
     nz: str
     min_pulse: str
+    min_limit: str
+    """Minimum flow temperature: raised above the target for a step."""
+    max_limit: str
+    pump: str | None = None
+    dhw_priority: str | None = None
+    mode: str | None = None
 
     @property
     def sample_keys(self) -> tuple[str, ...]:
@@ -75,6 +81,11 @@ CIRCUITS: tuple[MixerCircuit, ...] = (
         runtime="param_11186",
         nz="param_11187",
         min_pulse="param_11189",
+        min_limit="param_11177",
+        max_limit="param_11178",
+        pump="circuit_1_pump",
+        dhw_priority="circuit_1_dhw_priority",
+        mode="circuit_1_mode",
     ),
     MixerCircuit(
         key="master",
@@ -87,6 +98,9 @@ CIRCUITS: tuple[MixerCircuit, ...] = (
         runtime="param_15186",
         nz="param_15187",
         min_pulse="param_15189",
+        min_limit="param_15177",
+        max_limit="param_15178",
+        dhw_priority="master_dhw_priority",
     ),
 )
 
@@ -99,7 +113,9 @@ def circuits_for(keys: set[str]) -> tuple[MixerCircuit, ...]:
     return tuple(
         c
         for c in CIRCUITS
-        if set(c.sample_keys) <= keys and set(c.parameter_keys.values()) <= keys
+        if set(c.sample_keys) <= keys
+        and set(c.parameter_keys.values()) <= keys
+        and {c.min_limit, c.max_limit} <= keys
     )
 
 
@@ -378,6 +394,10 @@ def advise(
         suggest = {"nz": _clamp("nz", nz + 1)} if nz < LIMITS["nz"][1] else {}
         advice.append(Advice("valve_busy", {"per_hour": per_hour}, suggest))
 
+    pulses = figures["open_pulses"] + figures["close_pulses"]
+    if not advice and figures["in_zone"] >= 90 and pulses <= 2:
+        # Nothing moved: the parameters cannot be judged without a step.
+        advice.append(Advice("no_excitation", {"in_zone": figures["in_zone"]}, {}))
     if not advice and figures["in_zone"] >= 90:
         advice.append(Advice("stable", {"in_zone": figures["in_zone"]}, {}))
     if not advice:

@@ -15,9 +15,13 @@
   (lists from 0, OFF = lowest - 1, tenths); only `polled_by_default` registers are read
   until the user selects more in the panel (entry option `registers`).
 - Never write to the controller except from an explicit user action
-  (select/number/climate/water_heater service call, or a confirmed
-  `ecl_modbus/mixer_write` from the panel, which backs up first). Parameter
-  backups and the mixer measuring mode only read. Setup and polling only read
+  (select/number/climate/water_heater service call, a confirmed
+  `ecl_modbus/mixer_write` from the panel, which backs up first, or a
+  calibration the user started and confirmed, which backs up first, stores
+  the original values before its first write and always sets back the
+  temporary flow limit). The one write without a user action: setup puts
+  back the stored original values of a calibration that was cut off.
+  Parameter backups and the mixer measuring mode only read. Setup and polling only read
   (`tests/test_init.py::test_no_write_during_setup_and_polling`). Every write is
   range checked in `core/codec.py` and read back in `core/reader.py`.
 - Code, comments and commit messages in English; UI strings in `strings.json`,

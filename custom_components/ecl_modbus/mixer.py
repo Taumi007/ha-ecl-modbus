@@ -4,7 +4,7 @@ While at least one panel listens, a sampler reads flow, flow target and the
 two valve relays of one circuit every second and sends each sample with a
 fresh analysis. It only reads; the coordinator keeps polling as before.
 Sampling stops when the last listener leaves, the entry unloads or the time
-limit is reached.
+limit is reached; a running calibration keeps it going past the limit.
 """
 
 from __future__ import annotations
@@ -57,7 +57,10 @@ class MixerSampler:
         self.analysis: dict[str, Any] = {}
         self.started: float | None = None
         self._listeners: list[Listener] = []
+        self._keep_alive: set[Listener] = set()
         self._task: asyncio.Task[None] | None = None
+        self.calibration: Any = None
+        """The running or last ``Calibration`` of this circuit, if any."""
 
     @property
     def running(self) -> bool:
@@ -75,6 +78,7 @@ class MixerSampler:
             "parameters": self.parameters,
             "samples": [s.as_dict() for s in self.samples],
             "analysis": self.analysis,
+            "calibration": self.calibration.as_dict() if self.calibration else None,
         }
 
     async def async_read_parameters(self) -> None:
@@ -90,9 +94,16 @@ class MixerSampler:
         self._send({"type": "parameters", "parameters": self.parameters})
 
     @callback
-    def add_listener(self, listener: Listener) -> Callable[[], None]:
-        """Add a listener; start reading if needed. Returns the remover."""
+    def add_listener(
+        self, listener: Listener, *, keep_alive: bool = False
+    ) -> Callable[[], None]:
+        """Add a listener; start reading if needed. Returns the remover.
+
+        A ``keep_alive`` listener (a calibration) lifts the time limit.
+        """
         self._listeners.append(listener)
+        if keep_alive:
+            self._keep_alive.add(listener)
         if not self.running:
             self.samples.clear()
             self.analysis = {}
@@ -108,6 +119,7 @@ class MixerSampler:
         def remove() -> None:
             if listener in self._listeners:
                 self._listeners.remove(listener)
+            self._keep_alive.discard(listener)
             if not self._listeners:
                 self.stop()
 
@@ -127,6 +139,10 @@ class MixerSampler:
         self._send({"type": "stopped", "reason": "unloaded"})
         self._listeners.clear()
 
+    def broadcast(self, message: dict[str, Any]) -> None:
+        """Send a message to every listener."""
+        self._send(message)
+
     def _send(self, message: dict[str, Any]) -> None:
         for listener in list(self._listeners):
             listener(message)
@@ -137,7 +153,7 @@ class MixerSampler:
         reason = "limit"
         start = time.monotonic()
         next_at = start
-        while time.monotonic() - start < MAX_SECONDS:
+        while self._keep_alive or time.monotonic() - start < MAX_SECONDS:
             try:
                 values = await read_values(
                     unit, self._registers, rejected=(ModbusExceptionError,)

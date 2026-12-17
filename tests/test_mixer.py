@@ -79,7 +79,15 @@ def test_short_measurement_asks_for_more() -> None:
 
 def test_stable_circuit() -> None:
     """A flow inside the neutral zone is reported as stable."""
-    result = analyse(_samples(900, lambda t: 0.2 * math.sin(t / 30)), PARAMS)
+    result = analyse(
+        _samples(
+            900,
+            lambda t: 0.2 * math.sin(t / 30),
+            opening=lambda t: t % 300 == 0,
+            closing=lambda t: t % 300 == 150,
+        ),
+        PARAMS,
+    )
     assert result["in_zone"] == 100
     assert [a["code"] for a in result["advice"]] == ["stable"]
 

@@ -15,6 +15,7 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from modbus_connection import ModbusTcpParams
 
+from .calibration import CalibrationStore, async_restore_interrupted
 from .const import CONF_APPLICATION, CONF_UNIT_ID, DOMAIN, READ_TIMEOUT
 from .coordinator import EclConfigEntry, EclCoordinator, EclRuntimeData
 from .core.applications import APPLICATIONS
@@ -72,11 +73,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     parameters = ParameterStore(hass, entry.entry_id)
     await parameters.async_load()
-    entry.runtime_data = EclRuntimeData(coordinator, application, parameters)
+    calibration_store = CalibrationStore(hass, entry.entry_id)
+    await calibration_store.async_load()
+    entry.runtime_data = EclRuntimeData(
+        coordinator, application, parameters, calibration_store
+    )
     _async_remove_unselected(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_register_panel(hass)
+    if calibration_store.active:
+        # A calibration the user started did not finish: put back the values
+        # it changed (the only write that does not follow a user action).
+        entry.async_create_background_task(
+            hass,
+            async_restore_interrupted(hass, entry),
+            "ecl_modbus restore interrupted calibration",
+        )
     return True
 
 

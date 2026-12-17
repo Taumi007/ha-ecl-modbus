@@ -255,6 +255,60 @@
     },
     "link_settings_in_use": {
       "message": "The controller is already in use with other link settings: {error}"
+    },
+    "calibration_done": {
+      "message": "Calibration of {circuit} finished: Xp {xp_before} → {xp}, Tn {tn_before} → {tn}. The minimum flow temperature is back to its old value. Details in the ECL panel, tab Mixer."
+    },
+    "calibration_aborted": {
+      "message": "Calibration of {circuit} stopped. Minimum flow temperature, Xp and Tn are back to their old values."
+    },
+    "calibration_failed": {
+      "message": "Calibration of {circuit} stopped: {error}. Minimum flow temperature, Xp and Tn are back to their old values."
+    },
+    "calibration_interrupted": {
+      "message": "Calibration of {circuit} was interrupted (restart or reload). Minimum flow temperature, Xp and Tn were set back to their old values."
+    },
+    "calibration_restore_failed": {
+      "message": "Calibration of {circuit}: these values could not be set back: {names}. Please check them at the controller or in the ECL panel (tab Backup)."
+    },
+    "circuit_circuit_1": {
+      "message": "heating circuit 1"
+    },
+    "circuit_master": {
+      "message": "the master circuit"
+    },
+    "calibration_error_user": {
+      "message": "stopped by the user"
+    },
+    "calibration_error_pump_off": {
+      "message": "the circuit pump is off (no heat demand)"
+    },
+    "calibration_error_dhw_priority": {
+      "message": "hot water priority is active"
+    },
+    "calibration_error_mode": {
+      "message": "the circuit is not in automatic mode"
+    },
+    "calibration_error_no_readings": {
+      "message": "no readings from the controller"
+    },
+    "calibration_error_parameters_unreadable": {
+      "message": "parameters could not be read"
+    },
+    "calibration_error_target_not_moved": {
+      "message": "the flow target did not follow the raised minimum flow temperature"
+    },
+    "calibration_error_target_changed": {
+      "message": "the flow target changed during the test (schedule, outdoor temperature or a limit)"
+    },
+    "calibration_error_above_max_limit": {
+      "message": "the step would exceed the maximum flow temperature"
+    },
+    "calibration_error_write_failed": {
+      "message": "writing to the controller failed"
+    },
+    "calibration_suggested": {
+      "message": "Calibration of {circuit} finished (suggestion only, Xp and Tn unchanged). The minimum flow temperature is back to its old value. The suggestion is in the ECL panel, tab Mixer."
     }
   }
 }

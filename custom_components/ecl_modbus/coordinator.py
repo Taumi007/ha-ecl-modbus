@@ -36,6 +36,7 @@ from .core.reader import WriteVerifyError, read_values, write_value
 from .core.registers import Application, Register
 
 if TYPE_CHECKING:
+    from .calibration import CalibrationStore
     from .mixer import MixerSampler
     from .parameters import ParameterStore
 
@@ -51,6 +52,7 @@ class EclRuntimeData:
     coordinator: EclCoordinator
     application: Application
     parameters: ParameterStore
+    calibration_store: CalibrationStore
     samplers: dict[str, MixerSampler] = field(default_factory=dict)
     """Mixer workshop samplers by circuit, created on first use."""
 
