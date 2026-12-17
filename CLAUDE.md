@@ -15,8 +15,9 @@
   (lists from 0, OFF = lowest - 1, tenths); only `polled_by_default` registers are read
   until the user selects more in the panel (entry option `registers`).
 - Never write to the controller except from an explicit user action
-  (select/number/climate/water_heater service call). Parameter backups only
-  read. Setup and polling only read
+  (select/number/climate/water_heater service call, or a confirmed
+  `ecl_modbus/mixer_write` from the panel, which backs up first). Parameter
+  backups and the mixer measuring mode only read. Setup and polling only read
   (`tests/test_init.py::test_no_write_during_setup_and_polling`). Every write is
   range checked in `core/codec.py` and read back in `core/reader.py`.
 - Code, comments and commit messages in English; UI strings in `strings.json`,
@@ -26,7 +27,9 @@
   plain ES module, no build step, HA theme variables only, usable in the HA
   iPhone app (bottom sheet, 44 px touch targets). Structure from the
   `ecl_modbus/get` websocket command, values from entity states; the admin-only
-  Register tab uses `ecl_modbus/registers` and `ecl_modbus/set_registers`. Check with
+  Register tab uses `ecl_modbus/registers` and `ecl_modbus/set_registers`; the
+  Mixer tab is `frontend/ecl-modbus-mixer.js` (loaded on demand, own texts,
+  `ecl_modbus/mixer_*`). Check with
   `node --input-type=module --check < file.js`.
 - Tests: `uv venv -p 3.14 && uv pip install -r requirements_test.txt ruff`,
   then `ruff check .`, `ruff format --check .` and `pytest`. Uses Home

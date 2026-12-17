@@ -12,6 +12,7 @@ from homeassistant.helpers.translation import async_get_translations
 import voluptuous as vol
 
 from .const import CONF_REGISTERS, DOMAIN
+from .core.mixer import circuit_by_key, circuits_for
 from .core.registers import GROUP_ORDER, Kind
 from .entity import (
     DEGREE_DAY_SENSORS,
@@ -21,6 +22,9 @@ from .entity import (
     key_unique_id,
     unique_id_for,
 )
+from .mixer import MixerSampler
+
+MIXER_PARAMETERS = ("xp", "tn", "runtime", "nz", "min_pulse")
 
 # Entities that are not one register, with their platform and panel group.
 EXTRA_ITEMS = (
@@ -40,6 +44,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_snapshot_create)
     websocket_api.async_register_command(hass, ws_snapshot_get)
     websocket_api.async_register_command(hass, ws_snapshot_delete)
+    websocket_api.async_register_command(hass, ws_mixer_subscribe)
+    websocket_api.async_register_command(hass, ws_mixer_parameters)
+    websocket_api.async_register_command(hass, ws_mixer_write)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get"})
@@ -101,6 +108,9 @@ def ws_get(
                 "title": entry.title,
                 "application": application.name,
                 "groups": groups,
+                "mixers": [
+                    c.key for c in circuits_for({r.key for r in application.registers})
+                ],
             }
         )
     connection.send_result(msg["id"], {"controllers": controllers})
@@ -347,3 +357,128 @@ async def _names(hass: HomeAssistant, application: Any) -> dict[str, str]:
         )
         for register in application.registers
     }
+
+
+def _sampler(entry: Any, circuit_key: str) -> MixerSampler | None:
+    """The sampler of a circuit, created on first use."""
+    runtime = entry.runtime_data
+    keys = {r.key for r in runtime.application.registers}
+    if circuit_key not in {c.key for c in circuits_for(keys)}:
+        return None
+    if circuit_key not in runtime.samplers:
+        runtime.samplers[circuit_key] = MixerSampler(
+            entry.runtime_data.coordinator.hass, entry, circuit_by_key(circuit_key)
+        )
+    return runtime.samplers[circuit_key]
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_subscribe",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mixer_subscribe(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Read a circuit every second while subscribed (reads only)."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Controller not loaded")
+        return
+    sampler = _sampler(entry, msg["circuit"])
+    if sampler is None:
+        connection.send_error(msg["id"], "not_found", "Unknown circuit")
+        return
+
+    @callback
+    def forward(message: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], message))
+
+    connection.send_result(msg["id"])
+    # The first sample is read on the next loop turn, after this state.
+    connection.subscriptions[msg["id"]] = sampler.add_listener(forward)
+    forward(sampler.state())
+    if not sampler.parameters:
+        try:
+            await sampler.async_read_parameters()
+        except HomeAssistantError as err:
+            forward({"type": "error", "message": str(err)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_parameters",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mixer_parameters(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Read the control parameters of a circuit again."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    sampler = None if entry is None else _sampler(entry, msg["circuit"])
+    if sampler is None:
+        connection.send_error(msg["id"], "not_found", "Unknown controller or circuit")
+        return
+    try:
+        await sampler.async_read_parameters()
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "read_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"parameters": sampler.parameters})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/mixer_write",
+        vol.Required("entry_id"): str,
+        vol.Required("circuit"): str,
+        vol.Required("parameter"): vol.In(MIXER_PARAMETERS),
+        vol.Required("value"): vol.Coerce(float),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mixer_write(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Back up all parameters, then write one control parameter.
+
+    Only sent after the user confirmed the value in the panel.
+    """
+    entry = _loaded_entry(hass, msg["entry_id"])
+    sampler = None if entry is None else _sampler(entry, msg["circuit"])
+    if sampler is None:
+        connection.send_error(msg["id"], "not_found", "Unknown controller or circuit")
+        return
+    runtime = entry.runtime_data
+    register = runtime.application.by_key(
+        sampler.circuit.parameter_keys[msg["parameter"]]
+    )
+    value = msg["value"]
+    if register.scale >= 1:
+        value = round(value)
+    try:
+        snapshot = await runtime.parameters.async_create(runtime.coordinator)
+        await runtime.coordinator.async_write(register, value)
+        await sampler.async_read_parameters()
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "write_failed", str(err))
+        return
+    connection.send_result(
+        msg["id"],
+        {"parameters": sampler.parameters, "snapshot_id": snapshot["id"]},
+    )

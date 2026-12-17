@@ -1,6 +1,6 @@
 # Handover
 
-## State (0.4.0)
+## State (0.5.0)
 
 - Integration for ECL Comfort 310, application P330.15, over the shared Modbus
   connection. Config flow (user, reconfigure), options flow (poll intervals),
@@ -18,10 +18,20 @@
   snapshots (`core/backup.py`, `parameters.py`, `button.py`, websocket
   `snapshot*`, panel tab "Sicherung"). `entity.entity_keys` is the one list
   of entities an entry has; setup removes registry entries not in it.
-- Next packages (agreed with the owner): 2) "Mischer-Werkstatt" panel
-  (1 s measuring mode, live chart with neutral zone, control quality
-  figures, valve run-time calculator, manual p. 94-96); 3) done in 0.4.0; 4) guided Ziegler-Nichols (manual p. 96) and
-  automatic step-response calibration, shadow mode first, restore on abort.
+- Package 2 (0.5.0), mixer workshop: `core/mixer.py` (circuits, analysis,
+  advice codes with suggested values, calculators; pure), `mixer.py`
+  (`MixerSampler`: one 1 s reader per circuit shared by all subscribers,
+  stops with the last one, after an hour, after 10 failed reads or on
+  unload), websocket `mixer_subscribe` (subscription: init, sample,
+  parameters, stopped, error events), `mixer_parameters` and `mixer_write`
+  (takes a parameter snapshot, then writes and reads back). Panel tab
+  "Mischer" in `frontend/ecl-modbus-mixer.js`, loaded on demand; its texts
+  live in that module. The relays are sampled once a second, so pulses
+  shorter than that can be missed (min. pulse is value x 20 ms, manual p. 95).
+- Package 3 done in 0.4.0. Next: package 4, guided Ziegler-Nichols (manual
+  p. 96) and automatic step-response calibration, shadow mode first,
+  restore on abort. The workshop's "critical" advice (Tn = 999 and a steady
+  oscillation) is the measuring half of it.
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
   slow cycle, off by default. Since 0.4.0 numbers or selects (writable):

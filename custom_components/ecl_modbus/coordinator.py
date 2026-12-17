@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 import time
 from typing import TYPE_CHECKING, Any
@@ -36,6 +36,7 @@ from .core.reader import WriteVerifyError, read_values, write_value
 from .core.registers import Application, Register
 
 if TYPE_CHECKING:
+    from .mixer import MixerSampler
     from .parameters import ParameterStore
 
 COMMUNICATION_ERRORS = (ModbusConnectionError, ModbusTimeoutError, ModbusProtocolError)
@@ -50,6 +51,8 @@ class EclRuntimeData:
     coordinator: EclCoordinator
     application: Application
     parameters: ParameterStore
+    samplers: dict[str, MixerSampler] = field(default_factory=dict)
+    """Mixer workshop samplers by circuit, created on first use."""
 
 
 class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):

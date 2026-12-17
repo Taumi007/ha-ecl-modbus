@@ -5,7 +5,8 @@
 // Admins also get a "Registers" tab that chooses which registers are read
 // (`ecl_modbus/registers`, `ecl_modbus/set_registers`) and a "Backup" tab
 // for parameter snapshots (`ecl_modbus/snapshots`, `snapshot_create`,
-// `snapshot_get`, `snapshot_delete`), which only read the controller.
+// `snapshot_get`, `snapshot_delete`), which only read the controller, and a
+// "Mixer" tab, the mixer workshop in ecl-modbus-mixer.js (loaded on demand).
 
 const TEXT = {
   en: {
@@ -39,6 +40,7 @@ const TEXT = {
     registersNote: "Only registers that are switched on are read from the controller and get an entity. Turning one off removes its entity.",
     nothingFound: "No register matches.",
     tabBackup: "Backup",
+    tabMixer: "Mixer",
     backupNote: "A backup reads every parameter once and keeps it in Home Assistant. Nothing is written to the controller. Keep one before changing settings at the controller.",
     backupNow: "Back up now",
     backingUp: "Reading parameters…",
@@ -105,6 +107,7 @@ const TEXT = {
     registersNote: "Nur eingeschaltete Register werden vom Regler gelesen und bekommen eine Entität. Ausschalten entfernt die Entität.",
     nothingFound: "Kein Register gefunden.",
     tabBackup: "Sicherung",
+    tabMixer: "Mischer",
     backupNote: "Eine Sicherung liest alle Parameter einmal und speichert sie in Home Assistant. Auf den Regler wird nichts geschrieben. Vor Änderungen am Regler eine Sicherung anlegen.",
     backupNow: "Jetzt sichern",
     backingUp: "Lese Parameter…",
@@ -414,6 +417,13 @@ class EclModbusPanel extends HTMLElement {
     this._loading = false;
     this._view = "overview";
     this._reg = null; // { entryId, registers, enabled:Set, saved:Set, filter, status }
+    this._mixer = null; // MixerWorkshop, kept while the panel is shown
+    this._mixerEntry = null;
+  }
+
+  disconnectedCallback() {
+    if (this._mixer) this._mixer.destroy();
+    this._mixer = null;
   }
 
   set hass(hass) {
@@ -476,11 +486,14 @@ class EclModbusPanel extends HTMLElement {
     const tabs = document.createElement("div");
     tabs.className = "tabs";
     tabs.setAttribute("role", "tablist");
-    for (const [view, label] of [
+    const controllers = (this._structure && this._structure.controllers) || [];
+    const views = [
       ["overview", t.tabOverview],
       ["registers", t.tabRegisters],
       ["backup", t.tabBackup],
-    ]) {
+    ];
+    if (controllers.some((c) => (c.mixers || []).length)) views.push(["mixer", t.tabMixer]);
+    for (const [view, label] of views) {
       const b = document.createElement("button");
       b.textContent = label;
       b.setAttribute("role", "tab");
@@ -502,6 +515,7 @@ class EclModbusPanel extends HTMLElement {
     const content = this.shadowRoot.querySelector(".content");
     content.replaceChildren();
     this._rows.clear();
+    if (this._mixer) this._mixer.unmount();
     const controllers = (this._structure && this._structure.controllers) || [];
     if (controllers.length) this._renderTabs(content);
     if (controllers.length && this._view === "registers" && this._isAdmin()) {
@@ -510,6 +524,10 @@ class EclModbusPanel extends HTMLElement {
     }
     if (controllers.length && this._view === "backup" && this._isAdmin()) {
       this._renderBackup(content, controllers);
+      return;
+    }
+    if (controllers.length && this._view === "mixer" && this._isAdmin()) {
+      this._renderMixer(content, controllers);
       return;
     }
     if (!controllers.length) {
@@ -562,6 +580,47 @@ class EclModbusPanel extends HTMLElement {
       }
       content.appendChild(cards);
     }
+  }
+
+  async _renderMixer(content, controllers) {
+    const t = this._t();
+    const withMixers = controllers.filter((c) => (c.mixers || []).length);
+    if (!withMixers.some((c) => c.entry_id === this._mixerEntry)) {
+      this._mixerEntry = withMixers[0].entry_id;
+    }
+    if (withMixers.length > 1) {
+      const pick = document.createElement("div");
+      pick.className = "tabs";
+      for (const c of withMixers) {
+        const b = document.createElement("button");
+        b.textContent = c.title;
+        if (c.entry_id === this._mixerEntry) b.className = "active";
+        b.addEventListener("click", () => {
+          this._mixerEntry = c.entry_id;
+          this._renderBody();
+        });
+        pick.appendChild(b);
+      }
+      content.appendChild(pick);
+    }
+    const area = document.createElement("div");
+    area.textContent = t.loading;
+    content.appendChild(area);
+    if (!this._mixer) {
+      // Same version query as this module, so an update reloads both.
+      const url = new URL(`./ecl-modbus-mixer.js${new URL(import.meta.url).search}`, import.meta.url);
+      const module = await import(url.href);
+      if (!this.shadowRoot.querySelector("style.mx")) {
+        const style = document.createElement("style");
+        style.className = "mx";
+        style.textContent = module.STYLE;
+        this.shadowRoot.appendChild(style);
+      }
+      this._mixer = this._mixer || new module.MixerWorkshop(this);
+    }
+    if (this._view !== "mixer" || !area.isConnected) return;
+    area.replaceChildren();
+    this._mixer.mount(area, withMixers.find((c) => c.entry_id === this._mixerEntry));
   }
 
   _renderRegisters(content, controllers) {

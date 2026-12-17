@@ -84,6 +84,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool
     """Unload a config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        for sampler in entry.runtime_data.samplers.values():
+            sampler.close()
         others = [
             e
             for e in hass.config_entries.async_loaded_entries(DOMAIN)

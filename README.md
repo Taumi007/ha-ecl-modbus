@@ -35,6 +35,18 @@ such a controller; other applications can be added as register maps.
 - Parameter backups: a button and the panel's **Sicherung** tab read every
   parameter once and keep up to 20 snapshots in Home Assistant, compared
   with the previous snapshot and the factory settings. Backups only read.
+- Mixer workshop (panel tab **Mischer**, administrators) for heating
+  circuit 1 and the master circuit: a measuring mode reads flow, flow target
+  and the valve relays every second (up to an hour, only while the tab is
+  open) and draws them with the neutral zone and the valve pulses. It works
+  out the control quality (time in the neutral zone, mean and largest
+  deviation, oscillation period and amplitude, valve pulses per hour,
+  direction changes, valve travel) and gives an assessment with suggested
+  values for Xp, Tn or Nz following the Danfoss manual (pp. 94-96).
+  Calculators for the valve run time (seat or ball valve) and for the fine
+  tuning by critical oscillation (Tn = 0.85 x period, Xp = 2.2 x Xp).
+  Writing a suggested or edited value asks for confirmation and takes a
+  parameter backup first.
 - The full parameter list of P330.15 (106 settings from the Danfoss manual)
   besides the registers above. Only the registers above are read by default;
   administrators switch on more in the panel's **Register** tab (search,
