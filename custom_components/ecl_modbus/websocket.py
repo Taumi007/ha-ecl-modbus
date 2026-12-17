@@ -78,6 +78,7 @@ def ws_get(
                                 "max": register.maximum,
                                 "step": register.step,
                                 "unit": register.unit,
+                                "off": register.off_value,
                             }
                             if register.kind is Kind.NUMBER
                             else {}

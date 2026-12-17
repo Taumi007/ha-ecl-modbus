@@ -39,16 +39,18 @@ def key_unique_id(entry: EclConfigEntry, key: str) -> str:
     return f"{entry.unique_id or entry.entry_id}_{key}"
 
 
-def entity_keys(coordinator: EclCoordinator) -> set[str]:
-    """Keys of every entity the entry has with its current selection."""
-    selected = {r.key for r in coordinator.registers}
-    keys = selected | {d.key for d in coordinator.derived} | {BACKUP_BUTTON}
+def entity_keys(coordinator: EclCoordinator) -> dict[str, str]:
+    """Key and platform of every entity the entry has with its selection."""
+    keys = {r.key: r.kind.value for r in coordinator.registers}
+    selected = set(keys)
+    keys.update({d.key: d.kind.value for d in coordinator.derived})
+    keys[BACKUP_BUTTON] = "button"
     if selected >= THERMOSTAT_INPUTS:
-        keys.add(THERMOSTAT)
+        keys[THERMOSTAT] = "climate"
     if selected >= WATER_HEATER_INPUTS:
-        keys.add(WATER_HEATER)
+        keys[WATER_HEATER] = "water_heater"
     if coordinator.tracks_degree_days:
-        keys.update(DEGREE_DAY_SENSORS)
+        keys.update(dict.fromkeys(DEGREE_DAY_SENSORS, "sensor"))
     return keys
 
 
@@ -91,9 +93,13 @@ class EclEntity(EclDeviceEntity):
         super().__init__(coordinator, register.key)
         self.register = register
         if register.name:
-            # Catalog parameter: named after the Danfoss manual, shown as diagnostic.
+            # Catalog parameter: named after the Danfoss manual.
             self._attr_name = register.name
-            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+            self._attr_entity_category = (
+                EntityCategory.CONFIG
+                if register.writable
+                else EntityCategory.DIAGNOSTIC
+            )
         else:
             self._attr_translation_key = register.key
         if register.icon:
@@ -115,6 +121,9 @@ class EclEntity(EclDeviceEntity):
             attributes["setting_range"] = self.register.doc_range
             attributes["factory_setting"] = self.register.doc_default
             attributes["manual_page"] = self.register.doc_page
+        if self.register.off_value is not None:
+            attributes["off_value"] = self.register.off_value
+            attributes["off"] = self.value == self.register.off_value
         return attributes
 
     @property

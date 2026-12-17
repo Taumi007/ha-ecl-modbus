@@ -189,7 +189,7 @@ async def test_only_default_registers_are_read(
     assert {r.key for r in coordinator.registers} == application.default_keys()
     assert (
         er.async_get(hass).async_get_entity_id(
-            "sensor", DOMAIN, "10.10.1.77:502:254_param_11174"
+            "number", DOMAIN, "10.10.1.77:502:254_param_11174"
         )
         is None
     )
@@ -236,12 +236,13 @@ async def test_websocket_registers_and_selection(
 
     assert config_entry.state is ConfigEntryState.LOADED
     assert config_entry.options["registers"] == enabled
-    motor_id = _entity_id(hass, "sensor", "param_11174")
+    motor_id = _entity_id(hass, "number", "param_11174")
     state = hass.states.get(motor_id)
-    assert state.state == "15"
+    assert float(state.state) == 15
     assert state.attributes["manual_page"] == 94
+    assert state.attributes["off_value"] == 9 and not state.attributes["off"]
     entry = er.async_get(hass).async_get(motor_id)
-    assert entry.entity_category is EntityCategory.DIAGNOSTIC
+    assert entry.entity_category is EntityCategory.CONFIG
     # The entity of the register no longer read is gone.
     assert (
         er.async_get(hass).async_get_entity_id(

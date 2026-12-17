@@ -37,10 +37,10 @@ def decode(register: Register, words: list[int]) -> float | int | bool | str | N
     if register.kind is Kind.SELECT:
         return register.options[raw] if 0 <= raw < len(register.options) else None
     value = raw * register.scale
-    if register.precision is not None:
-        return round(value, register.precision)
     if register.scale == 1:
         return raw
+    if register.precision is not None:
+        return round(value, register.precision)
     return value
 
 

@@ -9,6 +9,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.ecl_modbus.const import CONF_ROOM_SENSOR, DOMAIN
+from custom_components.ecl_modbus.core.applications import APPLICATIONS
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -236,3 +237,42 @@ async def test_websocket_lists_new_entities(
     assert groups["dhw"][0]["kind"] == "water_heater"
     assert "circuit_1_spread" in {i["key"] for i in groups["circuit_1"]}
     assert "heat_per_degree_day" in {i["key"] for i in groups["supply"]}
+
+
+async def test_catalog_parameter_write_and_platform_change(
+    hass: HomeAssistant, config_entry: MockConfigEntry, patch_modbus
+) -> None:
+    """A selected parameter is a number that writes OFF; old sensors go."""
+    patch_modbus.holding[11173] = 9  # Motorschutz, PNU 11174: OFF
+    patch_modbus.holding[11019] = 0  # Optimiergröße, PNU 11020: AUSSEN
+    registry = er.async_get(hass)
+    config_entry.add_to_hass(hass)
+    # Version 0.2 had the parameter as a sensor.
+    old = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "10.10.1.77:502:254_param_11174",
+        config_entry=config_entry,
+    )
+    app_keys = sorted(
+        {"param_11174", "param_11020"} | APPLICATIONS["p330_15"].default_keys()
+    )
+    hass.config_entries.async_update_entry(
+        config_entry, options={"registers": app_keys}
+    )
+    await _setup(hass, config_entry)
+    assert registry.async_get(old.entity_id) is None
+
+    motor = _entity_id(hass, "number", "param_11174")
+    state = hass.states.get(motor)
+    assert state.attributes["off"] is True
+    assert state.attributes["min"] == 9
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": motor, "value": 20}, blocking=True
+    )
+    assert patch_modbus.holding[11173] == 20
+    assert hass.states.get(motor).attributes["off"] is False
+
+    target = _entity_id(hass, "select", "param_11020")
+    assert hass.states.get(target).state == "AUSSEN"
+    assert hass.states.get(target).attributes["options"] == ["AUSSEN", "RAUM"]

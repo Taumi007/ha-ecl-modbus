@@ -74,6 +74,12 @@ class Register:
     minimum: float | None = None
     maximum: float | None = None
     step: float | None = None
+    off_raw: int | None = None
+    """Raw value meaning OFF for a number whose range starts with OFF.
+
+    Checked on an ECL Comfort 310 (P330): OFF is one step below the lowest
+    documented value, e.g. 9 for "OFF, 10 bis 59".
+    """
     polled_by_default: bool = True
     """Read and shown as an entity unless the user changes the selection."""
     name: str | None = None
@@ -99,6 +105,13 @@ class Register:
     def writable(self) -> bool:
         """Whether the user may change this value."""
         return self.kind in (Kind.SELECT, Kind.NUMBER)
+
+    @property
+    def off_value(self) -> float | None:
+        """The scaled value meaning OFF, or None."""
+        if self.off_raw is None:
+            return None
+        return round(self.off_raw * self.scale, 6)
 
 
 @dataclass(frozen=True, kw_only=True)

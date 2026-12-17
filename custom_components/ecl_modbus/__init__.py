@@ -98,9 +98,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool
 def _async_remove_unselected(hass: HomeAssistant, entry: EclConfigEntry) -> None:
     """Drop the entities of registers the user no longer reads."""
     registry = er.async_get(hass)
-    selected = {
-        key_unique_id(entry, key) for key in entity_keys(entry.runtime_data.coordinator)
+    # A parameter can change platform (sensor in 0.2, number or select now).
+    expected = {
+        (platform, key_unique_id(entry, key))
+        for key, platform in entity_keys(entry.runtime_data.coordinator).items()
     }
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.unique_id not in selected:
+        if (entity.domain, entity.unique_id) not in expected:
             registry.async_remove(entity.entity_id)

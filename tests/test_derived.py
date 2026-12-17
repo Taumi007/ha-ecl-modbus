@@ -8,6 +8,7 @@ import pytest
 
 from custom_components.ecl_modbus.core.applications import APPLICATIONS
 from custom_components.ecl_modbus.core.backup import compare, factory_state, snapshot
+from custom_components.ecl_modbus.core.codec import decode, encode
 from custom_components.ecl_modbus.core.degree_days import DegreeDays
 from custom_components.ecl_modbus.core.derived import (
     DERIVED,
@@ -131,6 +132,34 @@ def test_snapshot_compare() -> None:
     assert rows["param_11184"]["previous"] == 80
     assert rows["param_11184"]["factory_state"] == "changed"
     assert not rows["param_11174"]["changed"]
-    # Factory "OFF": its encoding is unknown.
-    assert factory_state(motor, 0) == "unknown"
+    # Factory "OFF" is one step below the range: 9 for "OFF, 10 bis 59".
+    assert factory_state(motor, 9) == "same"
+    assert factory_state(motor, 30) == "changed"
     assert factory_state(xp, 80) == "same"
+    # List entries compare by option; "ml,l/h" is the option "ml, l/h".
+    unit = APP.by_key("param_11115")
+    assert factory_state(unit, "ml, l/h") == "same"
+    assert factory_state(unit, "Wh, kW") == "changed"
+
+
+def test_catalog_encoding() -> None:
+    """Lists, OFF and tenths as checked on the controller's display."""
+    motor = APP.by_key("param_11174")  # OFF, 10 bis 59
+    assert motor.kind.value == "number" and motor.writable
+    assert (motor.minimum, motor.maximum, motor.off_value) == (9, 59, 9)
+    assert decode(motor, [9]) == 9
+    assert encode(motor, 9) == [9]
+    with pytest.raises(ValueError):
+        encode(motor, 8)
+    saving = APP.by_key("param_11011")  # OFF, -29 bis 10
+    assert saving.off_value == -30
+    assert encode(saving, -30) == [(-30) & 0xFFFF]
+    influence = APP.by_key("param_11035")  # -9.9 bis 9.9
+    assert decode(influence, [(-20) & 0xFFFF]) == -2.0
+    assert encode(influence, -2.5) == [(-25) & 0xFFFF]
+    target = APP.by_key("param_11020")  # AUSSEN; RAUM
+    assert target.kind.value == "select"
+    assert decode(target, [0]) == "AUSSEN"
+    assert encode(target, "RAUM") == [1]
+    meter = APP.by_key("param_11109")  # EM1; ...; OFF
+    assert decode(meter, [5]) == "OFF"

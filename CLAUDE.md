@@ -10,8 +10,9 @@
 - Register addresses are zero-based protocol addresses; the Danfoss PNU is
   address + 1. Only add registers that are checked against the Danfoss Modbus
   documentation for that application or a working installation, and say which.
-  Catalog parameters (`p330_catalog.py`, generated from the manual) stay
-  read-only and off by default; only `polled_by_default` registers are read
+  Catalog parameters (`p330_catalog.py`, generated from the manual) are off
+  by default and writable only with the encoding checked on the controller
+  (lists from 0, OFF = lowest - 1, tenths); only `polled_by_default` registers are read
   until the user selects more in the panel (entry option `registers`).
 - Never write to the controller except from an explicit user action
   (select/number/climate/water_heater service call). Parameter backups only

@@ -38,9 +38,11 @@ such a controller; other applications can be added as register maps.
 - The full parameter list of P330.15 (106 settings from the Danfoss manual)
   besides the registers above. Only the registers above are read by default;
   administrators switch on more in the panel's **Register** tab (search,
-  toggle, save). Switched-on parameters become read-only diagnostic sensors
-  with the setting range, factory setting and manual page as attributes;
-  switching one off removes its entity.
+  toggle, save). Switched-on parameters become number or select entities
+  (configuration) with the setting range, factory setting and manual page as
+  attributes; switching one off removes its entity. Numbers whose range
+  starts with OFF accept their OFF value (attribute `off_value`, shown as
+  "AUS" in the panel).
 
 Writes only happen when you change a select or number. Each write is range
 checked before it is sent and read back afterwards; if the controller keeps a
@@ -77,8 +79,11 @@ Each entity shows both as attributes (`modbus_address`, `pnu`).
 
 The parameter list in `core/applications/p330_catalog.py` is generated from
 the appendix of the Danfoss manual *ECL Comfort 310, Applikation P330*
-(AQ120086463710de-000601, pages 159-170). Those parameters are read only:
-the manual does not say how values such as "AUS" are encoded on Modbus.
+(AQ120086463710de-000601, pages 159-170). The manual does not say how
+they are encoded on Modbus; checked against the display of an ECL Comfort 310
+with P330.15: lists ("OFF; ON", "AUSSEN; RAUM") hold the entry's index from
+0, a range "OFF, a bis b" holds a - 1 for OFF, a range with one decimal holds
+tenths. Every write is range checked and read back.
 
 ## Development
 

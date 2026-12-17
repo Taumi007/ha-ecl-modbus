@@ -1,6 +1,6 @@
 # Handover
 
-## State (0.3.0)
+## State (0.4.0)
 
 - Integration for ECL Comfort 310, application P330.15, over the shared Modbus
   connection. Config flow (user, reconfigure), options flow (poll intervals),
@@ -20,13 +20,14 @@
   of entities an entry has; setup removes registry entries not in it.
 - Next packages (agreed with the owner): 2) "Mischer-Werkstatt" panel
   (1 s measuring mode, live chart with neutral zone, control quality
-  figures, valve run-time calculator, manual p. 94-96); 3) verify the Modbus
-  encoding of catalog parameters against the controller display, then make
-  control parameters writable; 4) guided Ziegler-Nichols (manual p. 96) and
+  figures, valve run-time calculator, manual p. 94-96); 3) done in 0.4.0; 4) guided Ziegler-Nichols (manual p. 96) and
   automatic step-response calibration, shadow mode first, restore on abort.
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
-  read-only diagnostic sensors, slow cycle, off by default.
+  slow cycle, off by default. Since 0.4.0 numbers or selects (writable):
+  encoding checked by the owner on the display (Motorschutz raw 9 = AUS,
+  Gebäudefaktor 9 = AUS, Optimierter Stopp 0 = AUS, Optimiergröße 0 =
+  AUSSEN). Setup removes registry entries whose platform changed.
 - Register map: `core/applications/p330_15.py`, taken from the owner's working
   `modbus:` YAML hub (`packages/configuration_pack_ecl310.yaml` on their Home
   Assistant). Not yet checked against the Danfoss Modbus document for P330
@@ -34,10 +35,10 @@
 
 ## Known gaps / open questions
 
-- Catalog values are decoded as signed 16-bit, scaled by 0.1 where the
-  manual's range has a decimal. "AUS"/"OFF" and option values are shown raw;
-  their Modbus encoding is not documented and still to be checked on the
-  controller before any catalog parameter becomes writable.
+- First parameter snapshot on the owner's controller: 17.12.2026, 110 of 110
+  read. Control parameters there: circuit 1 Xp 18 K, Tn 240 s, M run time
+  120 s, Nz 1 K, min. pulse 20; master Xp 45 K, Tn 489 s, M run time 70 s,
+  Nz 1 K. Master limit Y1/Y2 (15116/15117) 25.0 with unit "Wh, kW".
 - Binary sensors read bit 0 of the register, like the YAML hub did. On the
   owner's controller PNU 11052 (circuit 1 hot water priority) holds a non-zero
   value with bit 0 clear; what the other bits mean is still to be checked.

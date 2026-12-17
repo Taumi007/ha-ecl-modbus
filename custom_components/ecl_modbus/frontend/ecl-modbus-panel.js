@@ -20,6 +20,8 @@ const TEXT = {
     writing: "Writing…",
     unavailable: "unavailable",
     on: "on",
+    offValue: "OFF",
+    optionWords: {},
     off: "off",
     tabOverview: "Overview",
     tabRegisters: "Registers",
@@ -84,6 +86,8 @@ const TEXT = {
     writing: "Schreibe…",
     unavailable: "nicht verfügbar",
     on: "an",
+    offValue: "AUS",
+    optionWords: { OFF: "AUS", ON: "EIN" },
     off: "aus",
     tabOverview: "Übersicht",
     tabRegisters: "Register",
@@ -869,12 +873,28 @@ class EclModbusPanel extends HTMLElement {
           ref.val.textContent = target == null ? this._format(stateObj) : `${target} °C`;
         } else {
           ref.val.className = "val";
-          ref.val.textContent = this._format(stateObj);
+          ref.val.textContent = this._display(ref.item, stateObj);
         }
         if (ref.sub) ref.sub.textContent = unavailable ? "" : this._subline(ref.item, stateObj);
         if (ref.button) ref.button.disabled = unavailable;
       }
     }
+  }
+
+  _optionLabel(stateObj, option) {
+    const shown = this._format(stateObj, option);
+    if (shown !== option) return shown;
+    return this._t().optionWords[option] || option;
+  }
+
+  // A value as the controller's display shows it: OFF for a number at its
+  // off value, list entries with their words.
+  _display(item, stateObj) {
+    if (item.off !== null && item.off !== undefined && Number(stateObj.state) === item.off) {
+      return this._t().offValue;
+    }
+    if (item.kind === "select") return this._optionLabel(stateObj, stateObj.state);
+    return this._format(stateObj);
   }
 
   _subline(item, stateObj) {
@@ -1118,8 +1138,15 @@ class EclModbusPanel extends HTMLElement {
     const val = document.createElement("div");
     val.className = "val";
     const now = document.createElement("div");
-    const shown = (v) => (v === null || v === undefined ? t.notRead : `${v}${r.unit ? " " + r.unit : ""}`);
-    now.textContent = shown(r.value);
+    const shown = (v, off) =>
+      v === null || v === undefined
+        ? t.notRead
+        : off
+          ? t.offValue
+          : typeof v === "string"
+            ? t.optionWords[v] || v
+            : `${v}${r.unit ? " " + r.unit : ""}`;
+    now.textContent = shown(r.value, r.off);
     if (r.factory_state === "changed") now.className = "mark";
     val.appendChild(now);
     const old = document.createElement("div");
@@ -1169,7 +1196,7 @@ class EclModbusPanel extends HTMLElement {
         for (const option of item.options) {
           const b = document.createElement("button");
           b.className = option === chosen ? "option selected" : "option";
-          b.textContent = this._format(stateObj, option);
+          b.textContent = this._optionLabel(stateObj, option);
           b.addEventListener("click", () => {
             chosen = option;
             showConfirm();
@@ -1192,7 +1219,10 @@ class EclModbusPanel extends HTMLElement {
         const plus = document.createElement("button");
         plus.textContent = "+";
         const decimals = String(item.step).includes(".") ? String(item.step).split(".")[1].length : 0;
-        const clamp = (v) => Math.min(item.max, Math.max(item.min, v));
+        const hasOff = item.off !== null && item.off !== undefined;
+        const lowest = hasOff ? item.off + item.step : item.min;
+        if (hasOff && chosen === item.off) input.value = lowest;
+        const clamp = (v) => Math.min(item.max, Math.max(lowest, v));
         const bump = (dir) => {
           const v = clamp((Number(input.value) || 0) + dir * item.step);
           input.value = v.toFixed(decimals);
@@ -1203,7 +1233,17 @@ class EclModbusPanel extends HTMLElement {
         sheet.appendChild(stepper);
         const hint = document.createElement("div");
         hint.className = "hint";
-        hint.textContent = `${item.min} … ${item.max}${item.unit ? " " + item.unit : ""}`;
+        hint.textContent = `${hasOff ? t.offValue + ", " : ""}${lowest} … ${item.max}${item.unit ? " " + item.unit : ""}`;
+        if (hasOff) {
+          const off = document.createElement("button");
+          off.className = chosen === item.off ? "option selected" : "option";
+          off.textContent = t.offValue;
+          off.addEventListener("click", () => {
+            chosen = item.off;
+            showConfirm();
+          });
+          stepper.appendChild(off);
+        }
         sheet.appendChild(hint);
         const actions = document.createElement("div");
         actions.className = "actions";
@@ -1215,7 +1255,7 @@ class EclModbusPanel extends HTMLElement {
         next.textContent = t.change;
         next.addEventListener("click", () => {
           const v = Number(input.value);
-          if (!Number.isFinite(v) || v < item.min || v > item.max) {
+          if (!Number.isFinite(v) || v < lowest || v > item.max) {
             hint.className = "error";
             return;
           }
@@ -1240,11 +1280,13 @@ class EclModbusPanel extends HTMLElement {
       const h3 = document.createElement("h3");
       const toText =
         item.kind === "select"
-          ? this._format(stateObj, chosen)
-          : `${chosen}${item.unit ? " " + item.unit : ""}`;
+          ? this._optionLabel(stateObj, chosen)
+          : chosen === item.off
+            ? t.offValue
+            : `${chosen}${item.unit ? " " + item.unit : ""}`;
       h3.textContent = t.confirm
         .replace("{name}", name)
-        .replace("{from}", this._format(stateObj))
+        .replace("{from}", this._display(item, stateObj))
         .replace("{to}", toText);
       const note = document.createElement("div");
       note.className = "hint";
