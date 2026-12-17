@@ -24,7 +24,10 @@ def _entity_id(hass: HomeAssistant, platform: str, key: str) -> str | None:
 
 
 async def test_thermostat_state(
-    hass: HomeAssistant, config_entry: MockConfigEntry, patch_modbus
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Mode, setpoint, action, room sensor and reason."""
     hass.states.async_set("sensor.wohnzimmer", "21.3", {"device_class": "temperature"})
@@ -42,6 +45,8 @@ async def test_thermostat_state(
     assert state.attributes["hvac_action"] == "heating"
     assert state.attributes["setback_setpoint"] == 17.0
     assert state.attributes["reason"].startswith("Following the heat curve")
+    assert state.attributes["reason_code"] == "heat_curve"
+    assert "deprecated" not in caplog.text
 
     hass.states.async_set("sensor.wohnzimmer", "20.8")
     await hass.async_block_till_done()

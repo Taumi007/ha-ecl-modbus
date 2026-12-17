@@ -30,6 +30,8 @@ from .entity import THERMOSTAT, THERMOSTAT_INPUTS, EclDeviceEntity
 
 PARALLEL_UPDATES = 1
 
+NATIVE_TEMPERATURES = hasattr(ClimateEntity, "native_current_temperature")
+
 MODE = "circuit_1_mode"
 COMFORT = "circuit_1_comfort_setpoint"
 SETBACK = "circuit_1_setback_setpoint"
@@ -52,7 +54,6 @@ class CircuitThermostat(EclDeviceEntity, ClimateEntity):
     """Operating mode and room setpoints of heating circuit 1."""
 
     _attr_translation_key = "circuit_1"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.PRESET_MODE
@@ -121,13 +122,11 @@ class CircuitThermostat(EclDeviceEntity, ClimateEntity):
     def _target_register(self):
         return self._setback if self.preset_mode == "setback" else self._comfort
 
-    @property
-    def target_temperature(self) -> float | None:
+    def _target_temperature(self) -> float | None:
         """Comfort setpoint, or the setback setpoint in constant setback."""
         return self.data.get(self._target_register.key)
 
-    @property
-    def current_temperature(self) -> float | None:
+    def _current_temperature(self) -> float | None:
         """Temperature of the chosen room sensor."""
         if not self._room_sensor:
             return None
@@ -136,6 +135,17 @@ class CircuitThermostat(EclDeviceEntity, ClimateEntity):
             return float(state.state) if state else None
         except ValueError:
             return None
+
+    # Home Assistant 2026.12 renamed temperatures to native_*; expose them under
+    # the names the running release expects (as ha-climate-mesh does).
+    if NATIVE_TEMPERATURES:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+        native_current_temperature = property(_current_temperature)
+        native_target_temperature = property(_target_temperature)
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+        current_temperature = property(_current_temperature)
+        target_temperature = property(_target_temperature)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

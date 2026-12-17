@@ -23,6 +23,8 @@ from .entity import WATER_HEATER, WATER_HEATER_INPUTS, EclDeviceEntity
 
 PARALLEL_UPDATES = 1
 
+NATIVE_TEMPERATURES = hasattr(WaterHeaterEntity, "native_current_temperature")
+
 MODE = "dhw_mode"
 SETPOINT = "dhw_setpoint"
 OFF_MODE = "frost_protection"
@@ -44,7 +46,6 @@ class HotWater(EclDeviceEntity, WaterHeaterEntity):
     """Hot water tank of the controller."""
 
     _attr_translation_key = "dhw"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = (
         WaterHeaterEntityFeature.TARGET_TEMPERATURE
         | WaterHeaterEntityFeature.OPERATION_MODE
@@ -72,15 +73,24 @@ class HotWater(EclDeviceEntity, WaterHeaterEntity):
         """The controller's operating mode for hot water."""
         return self.data.get(MODE)
 
-    @property
-    def current_temperature(self) -> float | None:
+    def _current_temperature(self) -> float | None:
         """Tank temperature."""
         return self.data.get("dhw_temperature")
 
-    @property
-    def target_temperature(self) -> float | None:
+    def _target_temperature(self) -> float | None:
         """Hot water setpoint."""
         return self.data.get(SETPOINT)
+
+    # Home Assistant 2026.12 renamed temperatures to native_*; expose them under
+    # the names the running release expects (as ha-climate-mesh does).
+    if NATIVE_TEMPERATURES:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+        native_current_temperature = property(_current_temperature)
+        native_target_temperature = property(_target_temperature)
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+        current_temperature = property(_current_temperature)
+        target_temperature = property(_target_temperature)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
