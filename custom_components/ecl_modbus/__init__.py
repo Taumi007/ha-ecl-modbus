@@ -18,15 +18,19 @@ from modbus_connection import ModbusTcpParams
 from .const import CONF_APPLICATION, CONF_UNIT_ID, DOMAIN, READ_TIMEOUT
 from .coordinator import EclConfigEntry, EclCoordinator, EclRuntimeData
 from .core.applications import APPLICATIONS
-from .entity import unique_id_for
+from .entity import entity_keys, key_unique_id
 from .panel import async_register_panel, async_unregister_panel
+from .parameters import ParameterStore
 from .websocket import async_setup_websocket
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CLIMATE,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
+    Platform.WATER_HEATER,
 ]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -66,7 +70,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
 
     coordinator = EclCoordinator(hass, entry, unit, application)
     await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = EclRuntimeData(coordinator, application)
+    parameters = ParameterStore(hass, entry.entry_id)
+    await parameters.async_load()
+    entry.runtime_data = EclRuntimeData(coordinator, application, parameters)
     _async_remove_unselected(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -93,7 +99,7 @@ def _async_remove_unselected(hass: HomeAssistant, entry: EclConfigEntry) -> None
     """Drop the entities of registers the user no longer reads."""
     registry = er.async_get(hass)
     selected = {
-        unique_id_for(entry, r) for r in entry.runtime_data.coordinator.registers
+        key_unique_id(entry, key) for key in entity_keys(entry.runtime_data.coordinator)
     }
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         if entity.unique_id not in selected:

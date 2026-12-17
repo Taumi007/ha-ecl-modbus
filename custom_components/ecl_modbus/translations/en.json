@@ -55,11 +55,13 @@
         "title": "Polling",
         "data": {
           "scan_interval": "Poll interval",
-          "slow_interval": "Slow poll interval"
+          "slow_interval": "Slow poll interval",
+          "room_sensor": "Room temperature sensor"
         },
         "data_description": {
           "scan_interval": "How often temperatures, pumps and modes are read.",
-          "slow_interval": "How often slowly changing values (outdoor temperature, energy, hot water temperature) are read."
+          "slow_interval": "How often slowly changing values (outdoor temperature, energy, hot water temperature) are read.",
+          "room_sensor": "Shown as current temperature of the heating circuit 1 thermostat. The controller has no room sensor of its own."
         }
       }
     }
@@ -107,6 +109,30 @@
       },
       "dhw_temperature": {
         "name": "Hot water temperature"
+      },
+      "supply_spread": {
+        "name": "Supply temperature spread"
+      },
+      "supply_power_calculated": {
+        "name": "Supply power calculated"
+      },
+      "master_deviation": {
+        "name": "Master flow deviation"
+      },
+      "circuit_1_spread": {
+        "name": "Heating circuit 1 temperature spread"
+      },
+      "circuit_1_deviation": {
+        "name": "Heating circuit 1 flow deviation"
+      },
+      "degree_days_yesterday": {
+        "name": "Heating degree days yesterday"
+      },
+      "heat_yesterday": {
+        "name": "Heat yesterday"
+      },
+      "heat_per_degree_day": {
+        "name": "Heat per degree day"
       }
     },
     "binary_sensor": {
@@ -133,6 +159,12 @@
       },
       "dhw_pump": {
         "name": "Hot water pump"
+      },
+      "circuit_1_return_limit_active": {
+        "name": "Heating circuit 1 return limit active"
+      },
+      "supply_return_limit_active": {
+        "name": "Supply return limit active"
       }
     },
     "select": {
@@ -169,6 +201,39 @@
       },
       "dhw_setpoint": {
         "name": "Hot water target temperature"
+      }
+    },
+    "button": {
+      "parameter_backup": {
+        "name": "Save parameters"
+      }
+    },
+    "climate": {
+      "circuit_1": {
+        "name": "Heating circuit 1",
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "manual": "Manual",
+              "scheduled": "Scheduled",
+              "comfort": "Constant comfort",
+              "setback": "Constant setback",
+              "frost_protection": "Frost protection"
+            }
+          }
+        }
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Hot water",
+        "state": {
+          "manual": "Manual",
+          "scheduled": "Scheduled",
+          "comfort": "Constant comfort",
+          "setback": "Constant setback",
+          "frost_protection": "Frost protection"
+        }
       }
     }
   },

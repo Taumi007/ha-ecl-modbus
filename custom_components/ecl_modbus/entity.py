@@ -12,10 +12,44 @@ from .const import DOMAIN, MANUFACTURER, MODEL
 from .coordinator import EclConfigEntry, EclCoordinator
 from .core.registers import Kind, Register
 
+THERMOSTAT = "circuit_1_thermostat"
+WATER_HEATER = "dhw_water_heater"
+DEGREE_DAY_SENSORS = (
+    "degree_days_yesterday",
+    "heat_yesterday",
+    "heat_per_degree_day",
+)
+BACKUP_BUTTON = "parameter_backup"
 
-def unique_id_for(entry: EclConfigEntry, register: Register) -> str:
-    """Return the unique ID of the entity for ``register``."""
-    return f"{entry.unique_id or entry.entry_id}_{register.key}"
+THERMOSTAT_INPUTS = {
+    "circuit_1_mode",
+    "circuit_1_comfort_setpoint",
+    "circuit_1_setback_setpoint",
+}
+WATER_HEATER_INPUTS = {"dhw_mode", "dhw_setpoint"}
+
+
+def unique_id_for(entry: EclConfigEntry, register: Any) -> str:
+    """Return the unique ID of the entity for a register or derived value."""
+    return key_unique_id(entry, register.key)
+
+
+def key_unique_id(entry: EclConfigEntry, key: str) -> str:
+    """Return the unique ID of the entity with ``key``."""
+    return f"{entry.unique_id or entry.entry_id}_{key}"
+
+
+def entity_keys(coordinator: EclCoordinator) -> set[str]:
+    """Keys of every entity the entry has with its current selection."""
+    selected = {r.key for r in coordinator.registers}
+    keys = selected | {d.key for d in coordinator.derived} | {BACKUP_BUTTON}
+    if selected >= THERMOSTAT_INPUTS:
+        keys.add(THERMOSTAT)
+    if selected >= WATER_HEATER_INPUTS:
+        keys.add(WATER_HEATER)
+    if coordinator.tracks_degree_days:
+        keys.update(DEGREE_DAY_SENSORS)
+    return keys
 
 
 def registers_of(entry: EclConfigEntry, kind: Kind) -> list[Register]:
@@ -23,25 +57,17 @@ def registers_of(entry: EclConfigEntry, kind: Kind) -> list[Register]:
     return [r for r in entry.runtime_data.coordinator.registers if r.kind is kind]
 
 
-class EclEntity(CoordinatorEntity[EclCoordinator]):
-    """An entity backed by one register."""
+class EclDeviceEntity(CoordinatorEntity[EclCoordinator]):
+    """An entity of the controller's device."""
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: EclCoordinator, register: Register) -> None:
+    def __init__(self, coordinator: EclCoordinator, key: str) -> None:
         """Set up the entity."""
         super().__init__(coordinator)
         entry = coordinator.config_entry
-        self.register = register
-        if register.name:
-            # Catalog parameter: named after the Danfoss manual, shown as diagnostic.
-            self._attr_name = register.name
-            self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        else:
-            self._attr_translation_key = register.key
-        self._attr_unique_id = unique_id_for(entry, register)
-        if register.icon:
-            self._attr_icon = register.icon
+        self.key = key
+        self._attr_unique_id = key_unique_id(entry, key)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
             name=entry.title,
@@ -50,6 +76,28 @@ class EclEntity(CoordinatorEntity[EclCoordinator]):
             model_id=coordinator.application.name,
             configuration_url=f"http://{entry.data[CONF_HOST]}",
         )
+
+    @property
+    def data(self) -> dict[str, Any]:
+        """The coordinator's latest values."""
+        return self.coordinator.data or {}
+
+
+class EclEntity(EclDeviceEntity):
+    """An entity backed by one register."""
+
+    def __init__(self, coordinator: EclCoordinator, register: Register) -> None:
+        """Set up the entity."""
+        super().__init__(coordinator, register.key)
+        self.register = register
+        if register.name:
+            # Catalog parameter: named after the Danfoss manual, shown as diagnostic.
+            self._attr_name = register.name
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        else:
+            self._attr_translation_key = register.key
+        if register.icon:
+            self._attr_icon = register.icon
 
     @property
     def value(self) -> Any:

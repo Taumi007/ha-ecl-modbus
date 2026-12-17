@@ -55,11 +55,13 @@
         "title": "Abfrage",
         "data": {
           "scan_interval": "Abfrageintervall",
-          "slow_interval": "Langsames Abfrageintervall"
+          "slow_interval": "Langsames Abfrageintervall",
+          "room_sensor": "Raumtemperatur-Sensor"
         },
         "data_description": {
           "scan_interval": "Wie oft Temperaturen, Pumpen und Betriebsarten gelesen werden.",
-          "slow_interval": "Wie oft langsame Werte (Außentemperatur, Energie, Boilertemperatur) gelesen werden."
+          "slow_interval": "Wie oft langsame Werte (Außentemperatur, Energie, Boilertemperatur) gelesen werden.",
+          "room_sensor": "Wird als aktuelle Temperatur im Thermostat von Heizkreis 1 angezeigt. Der Regler hat selbst keinen Raumfühler."
         }
       }
     }
@@ -107,6 +109,30 @@
       },
       "dhw_temperature": {
         "name": "Boiler Temperatur"
+      },
+      "supply_spread": {
+        "name": "Bezug Spreizung"
+      },
+      "supply_power_calculated": {
+        "name": "Bezug Leistung berechnet"
+      },
+      "master_deviation": {
+        "name": "Master Regelabweichung"
+      },
+      "circuit_1_spread": {
+        "name": "Heizkreis 1 Spreizung"
+      },
+      "circuit_1_deviation": {
+        "name": "Heizkreis 1 Regelabweichung"
+      },
+      "degree_days_yesterday": {
+        "name": "Heizgradtage gestern"
+      },
+      "heat_yesterday": {
+        "name": "Wärme gestern"
+      },
+      "heat_per_degree_day": {
+        "name": "Wärme je Heizgradtag"
       }
     },
     "binary_sensor": {
@@ -133,6 +159,12 @@
       },
       "dhw_pump": {
         "name": "Boiler Pumpe"
+      },
+      "circuit_1_return_limit_active": {
+        "name": "Heizkreis 1 Rücklaufbegrenzung aktiv"
+      },
+      "supply_return_limit_active": {
+        "name": "Bezug Rücklaufbegrenzung aktiv"
       }
     },
     "select": {
@@ -169,6 +201,39 @@
       },
       "dhw_setpoint": {
         "name": "Boiler Temperatur Soll"
+      }
+    },
+    "button": {
+      "parameter_backup": {
+        "name": "Parameter sichern"
+      }
+    },
+    "climate": {
+      "circuit_1": {
+        "name": "Heizkreis 1",
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "manual": "Manuell",
+              "scheduled": "Wochenprogramm",
+              "comfort": "Konstant Heizen",
+              "setback": "Konstant absenken",
+              "frost_protection": "Frostschutz"
+            }
+          }
+        }
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Warmwasser",
+        "state": {
+          "manual": "Manuell",
+          "scheduled": "Wochenprogramm",
+          "comfort": "Konstant Heizen",
+          "setback": "Konstant absenken",
+          "frost_protection": "Frostschutz"
+        }
       }
     }
   },

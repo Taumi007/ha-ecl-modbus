@@ -22,6 +22,19 @@ such a controller; other applications can be added as register maps.
 - A sidebar panel **ECL** that shows the plant per section and lets you change
   modes and settings, with a confirmation step before anything is written.
   It works in the Home Assistant iPhone app.
+- A thermostat for heating circuit 1 (`climate`): presets are the
+  controller's modes, the target is the comfort setpoint (setback setpoint in
+  constant setback), off is frost protection. The room temperature comes from
+  a sensor you choose in the options. The `reason` attribute says why the
+  circuit does what it does.
+- A water heater for hot water: tank temperature, setpoint, modes.
+- Computed sensors: temperature spreads, flow deviation from target,
+  supply power calculated from flow rate and spread (to check the heat
+  meter), return limit active, and heating degree days (HGT 20/12) with the
+  heat used per degree day of the previous day.
+- Parameter backups: a button and the panel's **Sicherung** tab read every
+  parameter once and keep up to 20 snapshots in Home Assistant, compared
+  with the previous snapshot and the factory settings. Backups only read.
 - The full parameter list of P330.15 (106 settings from the Danfoss manual)
   besides the registers above. Only the registers above are read by default;
   administrators switch on more in the panel's **Register** tab (search,

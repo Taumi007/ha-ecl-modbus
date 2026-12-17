@@ -13,6 +13,7 @@ CONF_APPLICATION = "application"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_SLOW_INTERVAL = "slow_interval"
 CONF_REGISTERS = "registers"
+CONF_ROOM_SENSOR = "room_sensor"
 
 DEFAULT_PORT = 502
 DEFAULT_UNIT_ID = 254

@@ -15,6 +15,8 @@ from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -34,6 +36,7 @@ import voluptuous as vol
 
 from .const import (
     CONF_APPLICATION,
+    CONF_ROOM_SENSOR,
     CONF_SCAN_INTERVAL,
     CONF_SLOW_INTERVAL,
     CONF_UNIT_ID,
@@ -182,7 +185,7 @@ class EclModbusConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EclModbusOptionsFlow(OptionsFlowWithReload):
-    """Poll intervals."""
+    """Poll intervals and the thermostat's room sensor."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -190,12 +193,16 @@ class EclModbusOptionsFlow(OptionsFlowWithReload):
         """Ask for the poll intervals."""
         if user_input is not None:
             # Keep the register selection made in the panel.
-            return self.async_create_entry(
-                data={
-                    **self.config_entry.options,
-                    **{key: int(value) for key, value in user_input.items()},
-                }
-            )
+            options = {
+                **self.config_entry.options,
+                CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                CONF_SLOW_INTERVAL: int(user_input[CONF_SLOW_INTERVAL]),
+            }
+            if user_input.get(CONF_ROOM_SENSOR):
+                options[CONF_ROOM_SENSOR] = user_input[CONF_ROOM_SENSOR]
+            else:
+                options.pop(CONF_ROOM_SENSOR, None)
+            return self.async_create_entry(data=options)
         options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
@@ -221,6 +228,14 @@ class EclModbusOptionsFlow(OptionsFlowWithReload):
                             max=3600,
                             unit_of_measurement="s",
                             mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                    vol.Optional(
+                        CONF_ROOM_SENSOR,
+                        description={"suggested_value": options.get(CONF_ROOM_SENSOR)},
+                    ): EntitySelector(
+                        EntitySelectorConfig(
+                            domain="sensor", device_class="temperature"
                         )
                     ),
                 }

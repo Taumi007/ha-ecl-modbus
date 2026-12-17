@@ -3,7 +3,9 @@
 // websocket command, live values from entity states. Every write goes through
 // a confirmation step and the matching select/number service.
 // Admins also get a "Registers" tab that chooses which registers are read
-// (`ecl_modbus/registers`, `ecl_modbus/set_registers`).
+// (`ecl_modbus/registers`, `ecl_modbus/set_registers`) and a "Backup" tab
+// for parameter snapshots (`ecl_modbus/snapshots`, `snapshot_create`,
+// `snapshot_get`, `snapshot_delete`), which only read the controller.
 
 const TEXT = {
   en: {
@@ -34,6 +36,34 @@ const TEXT = {
     page: "manual p.",
     registersNote: "Only registers that are switched on are read from the controller and get an entity. Turning one off removes its entity.",
     nothingFound: "No register matches.",
+    tabBackup: "Backup",
+    backupNote: "A backup reads every parameter once and keeps it in Home Assistant. Nothing is written to the controller. Keep one before changing settings at the controller.",
+    backupNow: "Back up now",
+    backingUp: "Reading parameters…",
+    backups: "Backups",
+    noBackups: "No backup yet.",
+    readOf: "{read} of {total} read",
+    onlyChanged: "Changed since previous",
+    onlyFactory: "Differs from factory",
+    all: "All",
+    previous: "before",
+    raw: "raw",
+    delete: "Delete",
+    deleteConfirm: "Delete this backup?",
+    notRead: "not read",
+    setpoint: "Setpoint",
+    actual: "Actual",
+    reasons: {
+      frost_protection: "Frost protection: the circuit only heats to keep it from freezing.",
+      manual: "Manual mode: the controller's outputs are set by hand.",
+      pump_off: "Pump off: no heat demand (summer cut-out, setback period or optimised stop).",
+      dhw_priority: "Hot water priority: the circuit is held back while the tank charges.",
+      return_limit: "Return limit: return {return_temp} °C has reached its limit {limit} °C.",
+      flow_above: "Flow {flow} °C is {deviation} K above its target {target} °C.",
+      flow_below: "Flow {flow} °C is {deviation} K below its target {target} °C.",
+      heat_curve: "Following the heat curve: flow target {target} °C at {outdoor} °C outside.",
+      heat_curve_no_outdoor: "Following the heat curve: flow target {target} °C.",
+    },
     groups: {
       general: "General",
       supply: "District heating supply",
@@ -70,6 +100,34 @@ const TEXT = {
     page: "Anleitung S.",
     registersNote: "Nur eingeschaltete Register werden vom Regler gelesen und bekommen eine Entität. Ausschalten entfernt die Entität.",
     nothingFound: "Kein Register gefunden.",
+    tabBackup: "Sicherung",
+    backupNote: "Eine Sicherung liest alle Parameter einmal und speichert sie in Home Assistant. Auf den Regler wird nichts geschrieben. Vor Änderungen am Regler eine Sicherung anlegen.",
+    backupNow: "Jetzt sichern",
+    backingUp: "Lese Parameter…",
+    backups: "Sicherungen",
+    noBackups: "Noch keine Sicherung.",
+    readOf: "{read} von {total} gelesen",
+    onlyChanged: "Geändert seit vorher",
+    onlyFactory: "Abweichend von Werk",
+    all: "Alle",
+    previous: "vorher",
+    raw: "roh",
+    delete: "Löschen",
+    deleteConfirm: "Diese Sicherung löschen?",
+    notRead: "nicht gelesen",
+    setpoint: "Soll",
+    actual: "Ist",
+    reasons: {
+      frost_protection: "Frostschutz: Der Heizkreis heizt nur, damit nichts einfriert.",
+      manual: "Handbetrieb: Die Ausgänge des Reglers werden von Hand gesetzt.",
+      pump_off: "Pumpe aus: kein Wärmebedarf (Sommer-Aus, Absenkzeit oder optimierter Stopp).",
+      dhw_priority: "Warmwasser-Vorrang: Der Heizkreis wird zurückgehalten, solange der Speicher lädt.",
+      return_limit: "Rücklaufbegrenzung: Rücklauf {return_temp} °C hat die Grenze {limit} °C erreicht.",
+      flow_above: "Vorlauf {flow} °C liegt {deviation} K über dem Soll {target} °C.",
+      flow_below: "Vorlauf {flow} °C liegt {deviation} K unter dem Soll {target} °C.",
+      heat_curve: "Folgt der Heizkurve: Vorlauf-Soll {target} °C bei {outdoor} °C außen.",
+      heat_curve_no_outdoor: "Folgt der Heizkurve: Vorlauf-Soll {target} °C.",
+    },
     groups: {
       general: "Allgemein",
       supply: "Fernwärme Bezug",
@@ -315,6 +373,32 @@ const STYLE = `
   }
   .savebar .status { flex: 1; font-size: 13px; color: var(--secondary-text-color); }
   .savebar .status.error { color: var(--error-color); }
+  .row .sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
+  .snap-list { display: grid; gap: 8px; margin-bottom: 12px; }
+  .snap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 8px 4px 16px;
+    cursor: pointer;
+  }
+  .snap.selected { border-color: var(--primary-color); }
+  .snap .text { flex: 1; }
+  .snap .meta { font-size: 12px; color: var(--secondary-text-color); }
+  .param-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 16px;
+    border-top: 1px solid var(--divider-color);
+  }
+  .param-row .text { flex: 1; min-width: 0; }
+  .param-row .meta { font-size: 12px; color: var(--secondary-text-color); }
+  .param-row .val { text-align: right; white-space: nowrap; }
+  .param-row .val .old { font-size: 12px; color: var(--secondary-text-color); }
+  .mark { color: var(--warning-color, var(--primary-color)); }
 `;
 
 class EclModbusPanel extends HTMLElement {
@@ -391,6 +475,7 @@ class EclModbusPanel extends HTMLElement {
     for (const [view, label] of [
       ["overview", t.tabOverview],
       ["registers", t.tabRegisters],
+      ["backup", t.tabBackup],
     ]) {
       const b = document.createElement("button");
       b.textContent = label;
@@ -417,6 +502,10 @@ class EclModbusPanel extends HTMLElement {
     if (controllers.length) this._renderTabs(content);
     if (controllers.length && this._view === "registers" && this._isAdmin()) {
       this._renderRegisters(content, controllers);
+      return;
+    }
+    if (controllers.length && this._view === "backup" && this._isAdmin()) {
+      this._renderBackup(content, controllers);
       return;
     }
     if (!controllers.length) {
@@ -705,12 +794,20 @@ class EclModbusPanel extends HTMLElement {
     const t = this._t();
     const row = document.createElement("div");
     row.className = "row";
+    const nameBox = document.createElement("div");
+    nameBox.className = "name";
+    nameBox.addEventListener("click", () => this._moreInfo(item.entity_id));
     const name = document.createElement("div");
-    name.className = "name";
-    name.addEventListener("click", () => this._moreInfo(item.entity_id));
+    nameBox.appendChild(name);
+    let sub = null;
+    if (item.kind === "climate" || item.kind === "water_heater") {
+      sub = document.createElement("div");
+      sub.className = "sub";
+      nameBox.appendChild(sub);
+    }
     const val = document.createElement("div");
     val.className = "val";
-    row.append(name, val);
+    row.append(nameBox, val);
     let button = null;
     if (item.writable) {
       button = document.createElement("button");
@@ -718,7 +815,7 @@ class EclModbusPanel extends HTMLElement {
       button.addEventListener("click", () => this._openSheet(item, controller));
       row.appendChild(button);
     }
-    this._track(item.entity_id, { kind: "row", item, name, val, button, controller });
+    this._track(item.entity_id, { kind: "row", item, name, sub, val, button, controller });
     return row;
   }
 
@@ -766,13 +863,274 @@ class EclModbusPanel extends HTMLElement {
           chip.className = stateObj.state === "on" ? "chip on" : "chip";
           chip.textContent = this._format(stateObj);
           ref.val.appendChild(chip);
+        } else if (ref.item.kind === "climate" || ref.item.kind === "water_heater") {
+          ref.val.className = "val";
+          const target = stateObj.attributes.temperature;
+          ref.val.textContent = target == null ? this._format(stateObj) : `${target} °C`;
         } else {
           ref.val.className = "val";
           ref.val.textContent = this._format(stateObj);
         }
+        if (ref.sub) ref.sub.textContent = unavailable ? "" : this._subline(ref.item, stateObj);
         if (ref.button) ref.button.disabled = unavailable;
       }
     }
+  }
+
+  _subline(item, stateObj) {
+    const t = this._t();
+    const a = stateObj.attributes;
+    if (item.kind === "water_heater") {
+      const parts = [this._format(stateObj)];
+      if (a.current_temperature != null) parts.push(`${t.actual} ${a.current_temperature} °C`);
+      return parts.join(" · ");
+    }
+    const parts = [];
+    if (a.preset_mode && this._hass.formatEntityAttributeValue) {
+      parts.push(this._hass.formatEntityAttributeValue(stateObj, "preset_mode"));
+    } else if (a.preset_mode) {
+      parts.push(a.preset_mode);
+    }
+    if (a.current_temperature != null) parts.push(`${t.actual} ${a.current_temperature} °C`);
+    let reason = a.reason || "";
+    if (a.reason_code && t.reasons[a.reason_code]) {
+      reason = t.reasons[a.reason_code];
+      for (const [k, v] of Object.entries(a.reason_params || {})) reason = reason.replace(`{${k}}`, v);
+    }
+    return [parts.join(" · "), reason].filter(Boolean).join(" — ");
+  }
+
+  // --- Backup tab -----------------------------------------------------------
+
+  _renderBackup(content, controllers) {
+    const t = this._t();
+    if (!this._bak || !controllers.some((c) => c.entry_id === this._bak.entryId)) {
+      this._bak = { entryId: controllers[0].entry_id, list: null, rows: null, selected: null, filter: "changed", busy: false, status: "" };
+    }
+    const bak = this._bak;
+    if (controllers.length > 1) {
+      const pick = document.createElement("div");
+      pick.className = "tabs";
+      for (const c of controllers) {
+        const b = document.createElement("button");
+        b.textContent = c.title;
+        if (c.entry_id === bak.entryId) b.className = "active";
+        b.addEventListener("click", () => {
+          this._bak = { entryId: c.entry_id, list: null, rows: null, selected: null, filter: "changed", busy: false, status: "" };
+          this._renderBody();
+        });
+        pick.appendChild(b);
+      }
+      content.appendChild(pick);
+    }
+    const area = document.createElement("div");
+    content.appendChild(area);
+    this._bakArea = area;
+    if (!bak.list) {
+      area.textContent = t.loading;
+      this._loadBackups();
+      return;
+    }
+    this._drawBackup();
+  }
+
+  async _loadBackups(selectId) {
+    const bak = this._bak;
+    try {
+      const result = await this._hass.callWS({ type: "ecl_modbus/snapshots", entry_id: bak.entryId });
+      bak.list = result.snapshots;
+    } catch (err) {
+      bak.list = [];
+      bak.status = (err && err.message) || String(err);
+    }
+    const id = selectId || bak.selected || (bak.list[0] && bak.list[0].id);
+    if (id) await this._loadRows(id, false);
+    if (this._bak === bak && this._view === "backup") this._drawBackup();
+  }
+
+  async _loadRows(id, draw = true) {
+    const bak = this._bak;
+    bak.selected = id;
+    bak.rows = null;
+    try {
+      const result = await this._hass.callWS({ type: "ecl_modbus/snapshot_get", entry_id: bak.entryId, snapshot_id: id });
+      bak.rows = result.rows;
+    } catch (err) {
+      bak.rows = [];
+      bak.status = (err && err.message) || String(err);
+    }
+    if (draw && this._bak === bak && this._view === "backup") this._drawBackup();
+  }
+
+  _date(iso) {
+    try {
+      return new Date(iso).toLocaleString(this._hass.language || undefined, { dateStyle: "medium", timeStyle: "short" });
+    } catch (err) {
+      return iso;
+    }
+  }
+
+  _drawBackup() {
+    const t = this._t();
+    const bak = this._bak;
+    const area = this._bakArea;
+    area.replaceChildren();
+
+    const note = document.createElement("div");
+    note.className = "reg-note";
+    note.textContent = t.backupNote;
+    const tools = document.createElement("div");
+    tools.className = "reg-tools";
+    const now = document.createElement("button");
+    now.className = "primary";
+    now.textContent = bak.busy ? t.backingUp : t.backupNow;
+    now.disabled = bak.busy;
+    now.addEventListener("click", async () => {
+      bak.busy = true;
+      bak.status = "";
+      this._drawBackup();
+      try {
+        const result = await this._hass.callWS({ type: "ecl_modbus/snapshot_create", entry_id: bak.entryId });
+        bak.busy = false;
+        await this._loadBackups(result.id);
+        return;
+      } catch (err) {
+        bak.status = (err && err.message) || String(err);
+      }
+      bak.busy = false;
+      this._drawBackup();
+    });
+    tools.appendChild(now);
+    if (bak.status) {
+      const status = document.createElement("div");
+      status.className = "error";
+      status.style.color = "var(--error-color)";
+      status.textContent = bak.status;
+      tools.appendChild(status);
+    }
+    area.append(note, tools);
+
+    if (!bak.list.length) {
+      const empty = document.createElement("div");
+      empty.className = "reg-note";
+      empty.textContent = t.noBackups;
+      area.appendChild(empty);
+      return;
+    }
+
+    const list = document.createElement("div");
+    list.className = "snap-list";
+    for (const snap of bak.list) {
+      const row = document.createElement("div");
+      row.className = snap.id === bak.selected ? "card snap selected" : "card snap";
+      const text = document.createElement("div");
+      text.className = "text";
+      const when = document.createElement("div");
+      when.textContent = this._date(snap.created);
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = t.readOf.replace("{read}", snap.read).replace("{total}", snap.total);
+      text.append(when, meta);
+      const del = document.createElement("button");
+      del.textContent = t.delete;
+      del.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (!window.confirm(t.deleteConfirm)) return;
+        try {
+          await this._hass.callWS({ type: "ecl_modbus/snapshot_delete", entry_id: bak.entryId, snapshot_id: snap.id });
+        } catch (err) {
+          bak.status = (err && err.message) || String(err);
+        }
+        if (bak.selected === snap.id) bak.selected = null;
+        await this._loadBackups();
+      });
+      row.append(text, del);
+      row.addEventListener("click", () => this._loadRows(snap.id));
+      list.appendChild(row);
+    }
+    area.appendChild(list);
+
+    const filters = document.createElement("div");
+    filters.className = "tabs";
+    for (const [key, label] of [["changed", t.onlyChanged], ["factory", t.onlyFactory], ["all", t.all]]) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      if (bak.filter === key) b.className = "active";
+      b.addEventListener("click", () => {
+        bak.filter = key;
+        this._drawBackup();
+      });
+      filters.appendChild(b);
+    }
+    area.appendChild(filters);
+
+    if (!bak.rows) {
+      const loading = document.createElement("div");
+      loading.textContent = t.loading;
+      area.appendChild(loading);
+      return;
+    }
+    const rows = bak.rows.filter((r) =>
+      bak.filter === "all" ? true : bak.filter === "changed" ? r.changed : r.factory_state === "changed"
+    );
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "reg-note";
+      empty.textContent = t.nothingFound;
+      area.appendChild(empty);
+      return;
+    }
+    const groups = new Map();
+    for (const r of rows) {
+      if (!groups.has(r.group)) groups.set(r.group, []);
+      groups.get(r.group).push(r);
+    }
+    const cards = document.createElement("div");
+    cards.className = "cards";
+    for (const [group, items] of groups) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const h2 = document.createElement("h2");
+      h2.textContent = t.groups[group] || group;
+      card.appendChild(h2);
+      for (const r of items) card.appendChild(this._paramRow(r));
+      cards.appendChild(card);
+    }
+    area.appendChild(cards);
+  }
+
+  _paramRow(r) {
+    const t = this._t();
+    const row = document.createElement("div");
+    row.className = "param-row";
+    const text = document.createElement("div");
+    text.className = "text";
+    const title = document.createElement("div");
+    title.textContent = r.name;
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const parts = [`ID ${r.pnu}`];
+    if (r.factory != null) parts.push(`${t.factory} ${r.factory}${r.unit ? " " + r.unit : ""}`);
+    if (r.range) parts.push(`${t.range} ${r.range}`);
+    if (r.page) parts.push(`${t.page} ${r.page}`);
+    meta.textContent = parts.join(" · ");
+    text.append(title, meta);
+    const val = document.createElement("div");
+    val.className = "val";
+    const now = document.createElement("div");
+    const shown = (v) => (v === null || v === undefined ? t.notRead : `${v}${r.unit ? " " + r.unit : ""}`);
+    now.textContent = shown(r.value);
+    if (r.factory_state === "changed") now.className = "mark";
+    val.appendChild(now);
+    const old = document.createElement("div");
+    old.className = "old";
+    const bits = [];
+    if (r.changed) bits.push(`${t.previous} ${shown(r.previous)}`);
+    if (r.raw !== null && r.raw !== undefined) bits.push(`${t.raw} ${r.raw}`);
+    old.textContent = bits.join(" · ");
+    val.appendChild(old);
+    row.append(text, val);
+    return row;
   }
 
   _moreInfo(entityId) {

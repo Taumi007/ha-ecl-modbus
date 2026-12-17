@@ -1,6 +1,6 @@
 # Handover
 
-## State (0.2.0)
+## State (0.3.0)
 
 - Integration for ECL Comfort 310, application P330.15, over the shared Modbus
   connection. Config flow (user, reconfigure), options flow (poll intervals),
@@ -11,6 +11,19 @@
   the registers with `polled_by_default`). The coordinator reads and the
   platforms create entities only for the selection; setup removes registry
   entries of registers no longer selected. The options flow keeps the option.
+- Package 1 of the owner's plan (0.3.0): `climate.py` (circuit 1),
+  `water_heater.py` (hot water), derived values (`core/derived.py`, with
+  `circuit_reason` giving a code + params so the panel translates it),
+  degree days (`core/degree_days.py`, stored in `.storage`), parameter
+  snapshots (`core/backup.py`, `parameters.py`, `button.py`, websocket
+  `snapshot*`, panel tab "Sicherung"). `entity.entity_keys` is the one list
+  of entities an entry has; setup removes registry entries not in it.
+- Next packages (agreed with the owner): 2) "Mischer-Werkstatt" panel
+  (1 s measuring mode, live chart with neutral zone, control quality
+  figures, valve run-time calculator, manual p. 94-96); 3) verify the Modbus
+  encoding of catalog parameters against the controller display, then make
+  control parameters writable; 4) guided Ziegler-Nichols (manual p. 96) and
+  automatic step-response calibration, shadow mode first, restore on abort.
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
   read-only diagnostic sensors, slow cycle, off by default.

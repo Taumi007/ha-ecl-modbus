@@ -6,13 +6,28 @@ from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 import voluptuous as vol
 
 from .const import CONF_REGISTERS, DOMAIN
 from .core.registers import GROUP_ORDER, Kind
-from .entity import unique_id_for
+from .entity import (
+    DEGREE_DAY_SENSORS,
+    THERMOSTAT,
+    WATER_HEATER,
+    entity_keys,
+    key_unique_id,
+    unique_id_for,
+)
+
+# Entities that are not one register, with their platform and panel group.
+EXTRA_ITEMS = (
+    (THERMOSTAT, "climate", "circuit_1"),
+    (WATER_HEATER, "water_heater", "dhw"),
+    *((key, "sensor", "supply") for key in DEGREE_DAY_SENSORS),
+)
 
 
 @callback
@@ -21,6 +36,10 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get)
     websocket_api.async_register_command(hass, ws_registers)
     websocket_api.async_register_command(hass, ws_set_registers)
+    websocket_api.async_register_command(hass, ws_snapshots)
+    websocket_api.async_register_command(hass, ws_snapshot_create)
+    websocket_api.async_register_command(hass, ws_snapshot_get)
+    websocket_api.async_register_command(hass, ws_snapshot_delete)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get"})
@@ -70,6 +89,9 @@ def ws_get(
                         ),
                     }
                 )
+            items.extend(_extra_items(registry, entry, group.value))
+            # Thermostat and water heater lead their group.
+            items.sort(key=lambda i: i["kind"] not in ("climate", "water_heater"))
             if items:
                 groups.append({"key": group.value, "items": items})
         controllers.append(
@@ -103,18 +125,13 @@ async def ws_registers(
         return
     application = entry.runtime_data.application
     selected = {r.key for r in entry.runtime_data.coordinator.registers}
-    translations = await async_get_translations(
-        hass, hass.config.language, "entity", [DOMAIN]
-    )
+    names = await _names(hass, application)
     registers = []
     for group in GROUP_ORDER:
         for register in application.registers:
             if register.group is not group:
                 continue
-            name = register.name or translations.get(
-                f"component.{DOMAIN}.entity.{register.kind.value}.{register.key}.name",
-                register.key,
-            )
+            name = names[register.key]
             registers.append(
                 {
                     "key": register.key,
@@ -176,3 +193,156 @@ def _loaded_entry(hass: HomeAssistant, entry_id: str) -> Any:
         if entry.entry_id == entry_id:
             return entry
     return None
+
+
+def _extra_items(
+    registry: er.EntityRegistry, entry: Any, group: str
+) -> list[dict[str, Any]]:
+    """Derived values, thermostat, water heater and degree days of a group."""
+    coordinator = entry.runtime_data.coordinator
+    present = entity_keys(coordinator)
+    wanted = [
+        (d.key, d.kind.value) for d in coordinator.derived if d.group.value == group
+    ]
+    wanted += [(key, kind) for key, kind, g in EXTRA_ITEMS if g == group]
+    items = []
+    for key, kind in wanted:
+        if key not in present:
+            continue
+        entity_id = registry.async_get_entity_id(
+            kind, DOMAIN, key_unique_id(entry, key)
+        )
+        if entity_id is None:
+            continue
+        items.append(
+            {
+                "key": key,
+                "kind": kind,
+                "entity_id": entity_id,
+                "pnu": None,
+                "writable": False,
+            }
+        )
+    return items
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/snapshots", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_snapshots(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List the parameter snapshots of a controller."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Controller not loaded")
+        return
+    connection.send_result(
+        msg["id"], {"snapshots": entry.runtime_data.parameters.summary()}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/snapshot_create",
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_snapshot_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Read every parameter once and keep it (reads only)."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Controller not loaded")
+        return
+    runtime = entry.runtime_data
+    try:
+        snapshot = await runtime.parameters.async_create(runtime.coordinator)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "read_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"id": snapshot["id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/snapshot_get",
+        vol.Required("entry_id"): str,
+        vol.Required("snapshot_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_snapshot_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return a snapshot compared with the one before and the factory values."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Controller not loaded")
+        return
+    runtime = entry.runtime_data
+    rows = runtime.parameters.rows(runtime.coordinator, msg["snapshot_id"])
+    if rows is None:
+        connection.send_error(msg["id"], "not_found", "Snapshot not found")
+        return
+    names = await _names(hass, runtime.application)
+    for row in rows:
+        register = runtime.application.by_key(row["key"])
+        row["name"] = names[row["key"]]
+        row["group"] = register.group.value
+        row["unit"] = register.unit
+        row["range"] = register.doc_range
+        row["page"] = register.doc_page
+    connection.send_result(msg["id"], {"rows": rows})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/snapshot_delete",
+        vol.Required("entry_id"): str,
+        vol.Required("snapshot_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_snapshot_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remove a snapshot."""
+    entry = _loaded_entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Controller not loaded")
+        return
+    if not await entry.runtime_data.parameters.async_delete(msg["snapshot_id"]):
+        connection.send_error(msg["id"], "not_found", "Snapshot not found")
+        return
+    connection.send_result(msg["id"], {})
+
+
+async def _names(hass: HomeAssistant, application: Any) -> dict[str, str]:
+    """Display names of every register: catalog names or translations."""
+    translations = await async_get_translations(
+        hass, hass.config.language, "entity", [DOMAIN]
+    )
+    return {
+        register.key: register.name
+        or translations.get(
+            f"component.{DOMAIN}.entity.{register.kind.value}.{register.key}.name",
+            register.key,
+        )
+        for register in application.registers
+    }

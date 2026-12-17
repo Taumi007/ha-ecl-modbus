@@ -14,7 +14,8 @@
   read-only and off by default; only `polled_by_default` registers are read
   until the user selects more in the panel (entry option `registers`).
 - Never write to the controller except from an explicit user action
-  (select/number service call). Setup and polling only read
+  (select/number/climate/water_heater service call). Parameter backups only
+  read. Setup and polling only read
   (`tests/test_init.py::test_no_write_during_setup_and_polling`). Every write is
   range checked in `core/codec.py` and read back in `core/reader.py`.
 - Code, comments and commit messages in English; UI strings in `strings.json`,
