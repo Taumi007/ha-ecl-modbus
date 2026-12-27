@@ -9,6 +9,8 @@ import time
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -24,7 +26,11 @@ from custom_components.ecl_modbus.core.calibration import (
     step_target,
     tune,
 )
-from custom_components.ecl_modbus.core.mixer import Sample, analyse
+from custom_components.ecl_modbus.core.mixer import (
+    Sample,
+    analyse,
+    circuit_by_key,
+)
 
 # Zero-based addresses of circuit 1 (PNU - 1).
 MIN_LIMIT = 11176
@@ -390,3 +396,171 @@ async def test_interrupted_run_is_restored_at_setup(
     store = config_entry.runtime_data.calibration_store
     assert store.active is None
     assert store.last["circuit_1"]["status"] == "interrupted"
+
+
+def _entity(hass: HomeAssistant, entry: MockConfigEntry, key: str) -> str:
+    """Entity id of a register's own entity."""
+    registry = er.async_get(hass)
+    return next(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if e.unique_id.endswith(key) and e.domain in ("number", "select")
+    )
+
+
+async def _call(hass: HomeAssistant, entity_id: str, value: float | str) -> None:
+    domain = entity_id.partition(".")[0]
+    service, field = {
+        "number": ("set_value", "value"),
+        "select": ("select_option", "option"),
+    }[domain]
+    await hass.services.async_call(
+        domain, service, {"entity_id": entity_id, field: value}, blocking=True
+    )
+
+
+async def _until_watching(entry: MockConfigEntry) -> Any:
+    calibration = entry.runtime_data.samplers["circuit_1"].calibration
+    deadline = time.monotonic() + 10
+    while calibration.phase != "watch_up":
+        assert time.monotonic() < deadline, calibration.as_dict()
+        await asyncio.sleep(0.005)
+    return calibration
+
+
+async def test_changes_wait_for_the_end(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    plant,
+    fast,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setpoints wait, the last one counts; parameters are refused."""
+    monkeypatch.setattr(calibration_module, "HOLD_SECONDS", 60.0)
+    await _setup(hass, config_entry)
+    runtime = config_entry.runtime_data
+    comfort = _entity(hass, config_entry, "circuit_1_comfort_setpoint")
+    before = hass.states.get(comfort).state
+    address = runtime.application.by_key("circuit_1_comfort_setpoint").address
+    raw = patch_modbus.holding[address]
+    client = await hass_ws_client(hass)
+    await _start(hass, config_entry, client)
+    calibration = await _until_watching(config_entry)
+
+    await _call(hass, comfort, 19.5)
+    await _call(hass, comfort, 21.5)
+    state = hass.states.get(comfort)
+    assert (state.state, state.attributes["deferred_value"]) == (before, 21.5)
+    assert patch_modbus.holding[address] == raw
+    active = runtime.calibration_store.active
+    assert active["deferred"]["circuit_1_comfort_setpoint"]["value"] == 21.5
+
+    # A bad value fails at once, a control parameter is refused.
+    with pytest.raises(HomeAssistantError):
+        await runtime.coordinator.async_write(
+            runtime.application.by_key("circuit_1_comfort_setpoint"), 999
+        )
+    for key in ("param_11184", "param_15184", "param_11177"):
+        with pytest.raises(HomeAssistantError) as refused:
+            await runtime.coordinator.async_write(runtime.application.by_key(key), 30)
+        assert refused.value.translation_key == "calibration_running"
+    assert calibration.running
+
+    calibration.abort()
+    result = await _finish(config_entry)
+    await hass.async_block_till_done()
+    assert result["deferred"] == {}
+    assert result["deferred_failed"] == []
+    assert patch_modbus.holding[MIN_LIMIT] == 22
+    state = hass.states.get(comfort)
+    assert float(state.state) == 21.5
+    assert "deferred_value" not in state.attributes
+    # Writes go through again.
+    assert runtime.coordinator.hold is None
+    await _call(hass, comfort, 20)
+    assert float(hass.states.get(comfort).state) == 20
+
+
+async def test_frost_protection_goes_through(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    plant,
+    fast,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frost protection stops the run and beats a mode that waited."""
+    monkeypatch.setattr(calibration_module, "HOLD_SECONDS", 60.0)
+    await _setup(hass, config_entry)
+    mode = _entity(hass, config_entry, "circuit_1_mode")
+    client = await hass_ws_client(hass)
+    await _start(hass, config_entry, client)
+    await _until_watching(config_entry)
+    await _call(hass, mode, "comfort")
+    assert hass.states.get(mode).attributes["deferred_value"] == "comfort"
+    await _call(hass, mode, "frost_protection")
+    assert hass.states.get(mode).state == "frost_protection"
+    result = await _finish(config_entry)
+    assert result["error"] == {"code": "mode", "mode": "frost_protection"}
+    assert patch_modbus.holding[MIN_LIMIT] == 22
+    assert hass.states.get(mode).state == "frost_protection"
+
+
+@pytest.mark.parametrize(("age", "written"), [(60, True), (7200, False)])
+async def test_waiting_changes_survive_a_restart(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    hass_storage: dict[str, Any],
+    age: int,
+    written: bool,
+) -> None:
+    """A recent change is written after the restore, an old one dropped."""
+    patch_modbus.holding[MIN_LIMIT] = 45
+    hass_storage[f"ecl_modbus.{config_entry.entry_id}.calibration"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"ecl_modbus.{config_entry.entry_id}.calibration",
+        "data": {
+            "active": {
+                "circuit": "circuit_1",
+                "started": 0,
+                "restore": {"param_11177": 22},
+                "deferred": {
+                    "circuit_1_comfort_setpoint": {
+                        "value": 23.5,
+                        "time": time.time() - age,
+                    }
+                },
+            },
+            "last": {},
+        },
+    }
+    await _setup(hass, config_entry)
+    await hass.async_block_till_done()
+    assert patch_modbus.holding[MIN_LIMIT] == 22
+    data = config_entry.runtime_data.coordinator.data
+    assert (data["circuit_1_comfort_setpoint"] == 23.5) is written
+    assert config_entry.runtime_data.calibration_store.active is None
+
+
+async def test_writes_are_marked_in_a_measurement(
+    hass: HomeAssistant, config_entry: MockConfigEntry, patch_modbus, plant, fast
+) -> None:
+    """A measurement blocks nothing but shows what was changed."""
+    await _setup(hass, config_entry)
+    comfort = _entity(hass, config_entry, "circuit_1_comfort_setpoint")
+    runtime = config_entry.runtime_data
+    sampler = mixer_module.MixerSampler(hass, config_entry, circuit_by_key("circuit_1"))
+    runtime.samplers["circuit_1"] = sampler
+    messages: list[dict[str, Any]] = []
+    remove = sampler.add_listener(messages.append)
+    await _call(hass, comfort, 21.5)
+    assert float(hass.states.get(comfort).state) == 21.5
+    mark = next(m["mark"] for m in messages if m["type"] == "mark")
+    assert (mark["key"], mark["value"]) == ("circuit_1_comfort_setpoint", 21.5)
+    assert sampler.state()["marks"] == [mark]
+    remove()

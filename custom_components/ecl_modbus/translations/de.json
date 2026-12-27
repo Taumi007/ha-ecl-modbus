@@ -309,6 +309,12 @@
     },
     "calibration_suggested": {
       "message": "Kalibrierung von {circuit} fertig (nur Vorschlag, Xp und Tn unverändert). Die Min. Vorlauftemperatur steht wieder auf dem alten Wert. Der Vorschlag steht im ECL-Panel, Tab Mischer."
+    },
+    "calibration_running": {
+      "message": "Es läuft eine Kalibrierung. Diese Einstellung lässt sich erst danach ändern, oder wenn die Kalibrierung abgebrochen wird (ECL-Panel, Tab Mischer)."
+    },
+    "calibration_deferred_failed": {
+      "message": "Diese Änderungen haben auf das Ende der Kalibrierung gewartet und konnten nicht geschrieben werden: {names}."
     }
   }
 }

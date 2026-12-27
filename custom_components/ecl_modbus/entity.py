@@ -121,6 +121,9 @@ class EclEntity(EclDeviceEntity):
             attributes["setting_range"] = self.register.doc_range
             attributes["factory_setting"] = self.register.doc_default
             attributes["manual_page"] = self.register.doc_page
+        if (deferred := self.coordinator.deferred_value(self.register.key)) is not None:
+            # Written once the running calibration has ended.
+            attributes["deferred_value"] = deferred
         if self.register.off_value is not None:
             attributes["off_value"] = self.register.off_value
             attributes["off"] = self.value == self.register.off_value

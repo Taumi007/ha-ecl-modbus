@@ -309,6 +309,12 @@
     },
     "calibration_suggested": {
       "message": "Calibration of {circuit} finished (suggestion only, Xp and Tn unchanged). The minimum flow temperature is back to its old value. The suggestion is in the ECL panel, tab Mixer."
+    },
+    "calibration_running": {
+      "message": "A calibration is running. This setting can be changed once it has ended or was stopped (ECL panel, tab Mixer)."
+    },
+    "calibration_deferred_failed": {
+      "message": "These changes waited for the calibration to end and could not be written: {names}."
     }
   }
 }

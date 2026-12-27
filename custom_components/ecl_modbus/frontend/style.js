@@ -143,6 +143,7 @@ input.text { min-height: 44px; width: 150px; padding: 0 10px; border: 1px solid 
 .stepper .val.draft { color: var(--cm-accent); }
 .draft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--cm-accent); background: color-mix(in srgb, var(--cm-card) 92%, var(--cm-accent) 8%); }
 .draft-bar .change { flex: 1 1 100%; font-weight: 500; font-variant-numeric: tabular-nums; }
+.deferred { display: flex; align-items: center; gap: 8px; color: var(--cm-warn); font-size: 13px; }
 .error { color: var(--cm-bad); font-size: 13px; }
 .error:empty { display: none; }
 .sbody .question { font-size: 15px; line-height: 1.45; }

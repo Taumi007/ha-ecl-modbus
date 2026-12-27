@@ -490,6 +490,7 @@ async def ws_mixer_write(
     if register.scale >= 1:
         value = round(value)
     try:
+        runtime.coordinator.raise_if_refused(register)
         snapshot = await runtime.parameters.async_create(runtime.coordinator)
         await runtime.coordinator.async_write(register, value)
         await sampler.async_read_parameters()
@@ -531,7 +532,7 @@ def ws_mixer_calibrate(
         s.calibration is not None and s.calibration.running
         for s in runtime.samplers.values()
     )
-    if busy or runtime.calibration_store.active:
+    if busy or runtime.calibration_store.active or runtime.coordinator.hold:
         connection.send_error(msg["id"], "busy", "A calibration is already running")
         return
     calibration = Calibration(
@@ -589,9 +590,7 @@ async def ws_mixer_restore(
     runtime = entry.runtime_data
     last = runtime.calibration_store.last.get(sampler.circuit.key) or {}
     original = last.get("original") or {}
-    if not {"xp", "tn"} <= original.keys() or (
-        sampler.calibration is not None and sampler.calibration.running
-    ):
+    if not {"xp", "tn"} <= original.keys() or (runtime.coordinator.hold is not None):
         connection.send_error(msg["id"], "not_found", "Nothing to restore")
         return
     try:

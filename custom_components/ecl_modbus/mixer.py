@@ -22,6 +22,7 @@ from .const import LOGGER
 from .coordinator import COMMUNICATION_ERRORS
 from .core.mixer import MixerCircuit, Sample, analyse
 from .core.reader import read_values
+from .core.registers import Register
 
 if TYPE_CHECKING:
     from .coordinator import EclConfigEntry
@@ -55,6 +56,8 @@ class MixerSampler:
         self.parameters: dict[str, float | None] = {}
         self.samples: deque[Sample] = deque(maxlen=MAX_SAMPLES)
         self.analysis: dict[str, Any] = {}
+        self.marks: list[dict[str, Any]] = []
+        """Settings written during the measurement, shown in the chart."""
         self.started: float | None = None
         self._listeners: list[Listener] = []
         self._keep_alive: set[Listener] = set()
@@ -77,6 +80,7 @@ class MixerSampler:
             "started": self.started,
             "parameters": self.parameters,
             "samples": [s.as_dict() for s in self.samples],
+            "marks": self.marks,
             "analysis": self.analysis,
             "calibration": self.calibration.as_dict() if self.calibration else None,
         }
@@ -106,6 +110,7 @@ class MixerSampler:
             self._keep_alive.add(listener)
         if not self.running:
             self.samples.clear()
+            self.marks = []
             self.analysis = {}
             self.started = time.time()
             self._task = self.entry.async_create_background_task(
@@ -138,6 +143,21 @@ class MixerSampler:
         self.stop()
         self._send({"type": "stopped", "reason": "unloaded"})
         self._listeners.clear()
+
+    @callback
+    def note_write(self, register: Register, value: Any) -> None:
+        """Mark a written setting in the running measurement."""
+        if not self.running:
+            return
+        names = {key: name for name, key in self.circuit.parameter_keys.items()}
+        mark = {
+            "t": time.time(),
+            "key": names.get(register.key, register.key),
+            "pnu": register.pnu,
+            "value": value,
+        }
+        self.marks.append(mark)
+        self._send({"type": "mark", "mark": mark})
 
     def broadcast(self, message: dict[str, Any]) -> None:
         """Send a message to every listener."""

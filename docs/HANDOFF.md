@@ -48,6 +48,13 @@
   Xp x1.5, overshoot > 25 % Xp x1.3 Tn x1.2, > 10 % Xp x1.15, slow Xp x0.8,
   offset Xp x0.9 Tn x0.7). The passive measurement now says "no
   excitation" when the flow stays in the neutral zone without pulses.
+- Write hold (0.7.0-beta.2): `core/write_hold.py` decides in
+  `coordinator.async_write` whether a write passes, waits or is refused while
+  a calibration runs (`coordinator.hold`); the calibration's own writes use
+  `bypass_hold`. Waiting changes are in `.storage` with the original values
+  and written after the restore, also after a restart (dropped after 1 h or
+  when frost protection/manual mode is on). `MixerSampler.note_write` sends
+  `mark` events for writes during a measurement.
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
   slow cycle, off by default. Since 0.4.0 numbers or selects (writable):

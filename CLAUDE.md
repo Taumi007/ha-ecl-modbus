@@ -20,7 +20,8 @@
   calibration the user started and confirmed, which backs up first, stores
   the original values before its first write and always sets back the
   temporary flow limit). The one write without a user action: setup puts
-  back the stored original values of a calibration that was cut off.
+  back the stored original values of a calibration that was cut off (and then
+  writes the service calls that waited for its end, `core/write_hold.py`).
   Parameter backups and the mixer measuring mode only read. Setup and polling only read
   (`tests/test_init.py::test_no_write_during_setup_and_polling`). Every write is
   range checked in `core/codec.py` and read back in `core/reader.py`.

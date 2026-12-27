@@ -16,6 +16,11 @@ Started only by the user (panel, after a confirmation). It:
    and Tn go back to their original values as well; on success they keep
    the tuned values (the panel offers to restore the old ones).
 
+Settings that others change meanwhile (automations, other integrations, the
+user) are kept and written after step 4, or refused; see
+``core/write_hold.py``. Changes made at the controller itself cannot be held;
+the checks during the run have to notice those.
+
 In "suggest only" mode Xp and Tn are never written; only the temporary flow
 limit is.
 """
@@ -25,6 +30,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import contextlib
+import copy
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +50,7 @@ from .core.calibration import (
     tune,
 )
 from .core.mixer import MixerCircuit, Sample
+from .core.write_hold import MAX_AGE, MODE, WriteHold, mode_is_immediate
 
 if TYPE_CHECKING:
     from .coordinator import EclConfigEntry
@@ -91,7 +98,10 @@ class CalibrationStore:
 
     async def async_save(self) -> None:
         """Save now: the original values must survive a crash."""
-        await self._store.async_save({"active": self.active, "last": self.last})
+        # A copy: kept changes may arrive while the file is written.
+        await self._store.async_save(
+            copy.deepcopy({"active": self.active, "last": self.last})
+        )
 
 
 class Calibration:
@@ -127,6 +137,8 @@ class Calibration:
         self.suggestion: dict[str, int] = {}
         self.error: dict[str, Any] | None = None
         self.restore_failed: list[str] = []
+        self.hold = WriteHold()
+        self.deferred_failed: list[str] = []
         self.snapshot_id: str | None = None
         self._abort = asyncio.Event()
         self._min_written = False
@@ -158,12 +170,17 @@ class Calibration:
             "suggestion": self.suggestion,
             "error": self.error,
             "restore_failed": self.restore_failed,
+            "deferred": {k: d.value for k, d in self.hold.deferred.items()},
+            "deferred_failed": self.deferred_failed,
             "snapshot_id": self.snapshot_id,
         }
 
     @callback
     def start(self) -> None:
         """Begin the run in the background."""
+        coordinator = self.entry.runtime_data.coordinator
+        coordinator.hold = self.hold
+        coordinator.hold_changed = self._hold_changed
         self._remove_listener = self.sampler.add_listener(
             lambda message: None, keep_alive=True
         )
@@ -248,7 +265,7 @@ class Calibration:
 
     async def _write(self, name: str, value: float) -> None:
         await self.entry.runtime_data.coordinator.async_write(
-            self._register(name), value
+            self._register(name), value, bypass_hold=True, mark=False
         )
         if name == "min_limit":
             self._min_written = True
@@ -258,6 +275,60 @@ class Calibration:
     # The run
 
     async def _run(self) -> None:
+        try:
+            await self._run_held()
+        finally:
+            self._release()
+
+    @callback
+    def _release(self) -> None:
+        """Let writes through again."""
+        coordinator = self.entry.runtime_data.coordinator
+        if coordinator.hold is self.hold:
+            coordinator.hold = None
+            coordinator.hold_changed = None
+
+    async def _hold_changed(self) -> None:
+        """Keep the waiting changes safe from a restart."""
+        store = self.entry.runtime_data.calibration_store
+        if store.active is not None:
+            store.active["deferred"] = self.hold.as_dict()
+            await store.async_save()
+        self._publish()
+
+    async def _apply_deferred(self) -> None:
+        """Write the changes that waited, then let writes through again."""
+        coordinator = self.entry.runtime_data.coordinator
+        deferred = self.hold.deferred
+        while deferred:
+            key, kept = next(iter(deferred.items()))
+            attempt = 0
+            # Stop as soon as a newer change took the place of this one.
+            while deferred.get(key) is kept:
+                if key == MODE and mode_is_immediate(coordinator.data or {}):
+                    # Frost protection or manual mode was set meanwhile.
+                    del deferred[key]
+                    break
+                attempt += 1
+                try:
+                    await coordinator.async_write(
+                        self.entry.runtime_data.application.by_key(key),
+                        kept.value,
+                        bypass_hold=True,
+                    )
+                except HomeAssistantError as err:
+                    LOGGER.warning("Writing the kept %s failed (%s)", key, err)
+                    if attempt < RESTORE_ATTEMPTS:
+                        await asyncio.sleep(RESTORE_DELAY)
+                        continue
+                    if deferred.get(key) is kept:
+                        self.deferred_failed.append(key)
+                if deferred.get(key) is kept:
+                    del deferred[key]
+        self._release()
+        coordinator.async_update_listeners()
+
+    async def _run_held(self) -> None:
         store: CalibrationStore = self.entry.runtime_data.calibration_store
         try:
             await self._prepare(store)
@@ -278,6 +349,7 @@ class Calibration:
             raise
         self.live = None
         await self._restore()
+        await self._apply_deferred()
         self.finished = time.time()
         self.phase = "finished"
         self.phase_params = {}
@@ -315,6 +387,7 @@ class Calibration:
             "circuit": self.circuit.key,
             "started": self.started,
             "restore": {self._register(n).key: v for n, v in self.original.items()},
+            "deferred": self.hold.as_dict(),
         }
         await store.async_save()
 
@@ -481,6 +554,7 @@ class Calibration:
                 "error": (self.error or {}).get("code", ""),
                 "names": ", ".join(self.restore_failed),
             },
+            deferred_failed=self.deferred_failed,
         )
 
 
@@ -491,7 +565,12 @@ def _number(value: float | None) -> str:
 
 
 async def async_notify(
-    hass: HomeAssistant, entry: EclConfigEntry, key: str, params: dict[str, str]
+    hass: HomeAssistant,
+    entry: EclConfigEntry,
+    key: str,
+    params: dict[str, str],
+    *,
+    deferred_failed: list[str] | None = None,
 ) -> None:
     """Persistent notification from the ``exceptions`` translations."""
     translations = await async_get_translations(
@@ -511,6 +590,17 @@ async def async_notify(
         params["error"] = text(f"calibration_error_{params['error']}", params["error"])
     for name, value in params.items():
         message = message.replace(f"{{{name}}}", value)
+    if deferred_failed:
+        names = await async_get_translations(
+            hass, hass.config.language, "entity", [DOMAIN]
+        )
+        by_key = entry.runtime_data.application.by_key
+        listed = ", ".join(
+            names.get(f"component.{DOMAIN}.entity.{by_key(k).kind.value}.{k}.name", k)
+            for k in deferred_failed
+        )
+        extra = text("calibration_deferred_failed", "calibration_deferred_failed")
+        message = f"{message}\n\n{extra.replace('{names}', listed)}"
     persistent_notification.async_create(
         hass,
         message,
@@ -536,6 +626,19 @@ async def async_restore_interrupted(hass: HomeAssistant, entry: EclConfigEntry) 
                 "Restoring %s after an interrupted calibration: %s", key, err
             )
             failed.append(key)
+    # Changes that waited for the end of the run, unless they are outdated.
+    deferred_failed: list[str] = []
+    for key, kept in active.get("deferred", {}).items():
+        if time.time() - kept["time"] > MAX_AGE or (
+            key == MODE and mode_is_immediate(coordinator.data or {})
+        ):
+            LOGGER.warning("Dropped the kept change %s = %s", key, kept["value"])
+            continue
+        try:
+            await coordinator.async_write(application.by_key(key), kept["value"])
+        except (HomeAssistantError, KeyError) as err:
+            LOGGER.warning("Writing the kept %s failed: %s", key, err)
+            deferred_failed.append(key)
     LOGGER.warning(
         "Calibration of %s was interrupted; original values restored%s",
         active["circuit"],
@@ -550,7 +653,9 @@ async def async_restore_interrupted(hass: HomeAssistant, entry: EclConfigEntry) 
         "steps": [],
         "events": [],
     }
-    if not failed:
+    if failed:
+        active.pop("deferred", None)  # done with, only the restore is tried again
+    else:
         store.active = None
     await store.async_save()
     await async_notify(
@@ -558,4 +663,5 @@ async def async_restore_interrupted(hass: HomeAssistant, entry: EclConfigEntry) 
         entry,
         "calibration_restore_failed" if failed else "calibration_interrupted",
         {"circuit": active["circuit"], "names": ", ".join(failed)},
+        deferred_failed=deferred_failed,
     )

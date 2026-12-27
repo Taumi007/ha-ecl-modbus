@@ -84,6 +84,7 @@ const TEXT = {
     calConfirm: "Start the calibration of {circuit}?",
     calConfirmPoints: [
       "A backup of all parameters is taken first.",
+      "Changes to setpoints, heat curve and mode of the heating circuit, also from other integrations, wait until the end. Frost protection and manual mode apply at once and stop the calibration.",
       "The minimum flow temperature is raised to {step} K above the current flow target, later set back to its old value.",
       "{tuning}",
       "Takes up to about 90 minutes. Heat must be drawn: it stops when the pump stops, hot water priority starts or the circuit leaves automatic mode, and then sets everything back.",
@@ -96,6 +97,10 @@ const TEXT = {
     calRestoreConfirm: "Set Xp back to {xp} K and Tn to {tn} s?",
     calRestored: "The old values are back.",
     calStarted: "Started {time}",
+    settings: { xp: "Xp", tn: "Tn", runtime: "M", nz: "Nz", min_pulse: "Min. pulse", circuit_1_mode: "Mode", circuit_1_comfort_setpoint: "Comfort", circuit_1_setback_setpoint: "Setback", circuit_1_heat_curve: "Heat curve", dhw_mode: "HW mode", dhw_setpoint: "HW target" },
+    modes: { manual: "manual", scheduled: "schedule", comfort: "comfort", setback: "setback", frost_protection: "frost protection" },
+    calDeferred: "Waiting until the calibration has ended: {list}",
+    calDeferredFailed: "These changes could not be written afterwards: {list}",
     calApply: "Apply suggestion",
     phases: {
       prepare: "Checking and backing up parameters…",
@@ -248,6 +253,7 @@ const TEXT = {
     calConfirm: "Kalibrierung von {circuit} starten?",
     calConfirmPoints: [
       "Zuerst wird eine Sicherung aller Parameter angelegt.",
+      "Änderungen an Solltemperaturen, Heizkurve und Betriebsart des Heizkreises, auch von anderen Integrationen, warten bis zum Ende. Frostschutz und Handbetrieb gelten sofort und brechen die Kalibrierung ab.",
       "Die Min. Vorlauftemperatur wird vorübergehend {step} K über das aktuelle Vorlauf-Soll gesetzt und danach auf den alten Wert zurückgestellt.",
       "{tuning}",
       "Dauer bis etwa 90 Minuten. Es muss Wärme abgenommen werden: Bei Pumpe aus, Warmwasser-Vorrang oder ohne Automatikbetrieb bricht sie ab und stellt alles zurück.",
@@ -260,6 +266,10 @@ const TEXT = {
     calRestoreConfirm: "Xp auf {xp} K und Tn auf {tn} s zurückstellen?",
     calRestored: "Die alten Werte sind wieder eingestellt.",
     calStarted: "Gestartet {time}",
+    settings: { xp: "Xp", tn: "Tn", runtime: "M", nz: "Nz", min_pulse: "Min. Impuls", circuit_1_mode: "Betriebsart", circuit_1_comfort_setpoint: "Komfort", circuit_1_setback_setpoint: "Absenkung", circuit_1_heat_curve: "Heizkurve", dhw_mode: "WW Betriebsart", dhw_setpoint: "WW Soll" },
+    modes: { manual: "Manuell", scheduled: "Wochenprogramm", comfort: "Konstant Heizen", setback: "Konstant absenken", frost_protection: "Frostschutz" },
+    calDeferred: "Warten auf das Ende der Kalibrierung: {list}",
+    calDeferredFailed: "Diese Änderungen konnten danach nicht geschrieben werden: {list}",
     calApply: "Vorschlag übernehmen",
     phases: {
       prepare: "Prüfe und sichere Parameter…",
@@ -430,7 +440,7 @@ export class MixerWorkshop {
     this._started = null;
     this._running = false;
     this._stopReason = null;
-    this._marks = []; // { t, label }
+    this._marks = []; // { t, key, pnu, value } settings written meanwhile
     this._window = 15;
     this._message = null; // { ok, text }
     this._cal = null; // calibration state from Home Assistant
@@ -547,6 +557,7 @@ export class MixerWorkshop {
     if (event.type === "init") {
       if (event.calibration) this._setCalibration(event.calibration);
       this._samples = event.samples || [];
+      this._marks = event.marks || [];
       this._analysis = event.analysis || {};
       this._started = event.started;
       if (event.parameters && Object.keys(event.parameters).length) this._params = event.parameters;
@@ -555,6 +566,9 @@ export class MixerWorkshop {
       this._samples.push(event.sample);
       if (this._samples.length > MAX_SAMPLES) this._samples.splice(0, this._samples.length - MAX_SAMPLES);
       this._analysis = event.analysis;
+    } else if (event.type === "mark") {
+      this._marks.push(event.mark);
+      this._drawChart();
     } else if (event.type === "parameters") {
       this._params = event.parameters;
       this._renderParams();
@@ -841,7 +855,7 @@ export class MixerWorkshop {
         if (s.close) root.appendChild(svg("rect", { x: x(s.t), y: valveMid + 1, width: barWidth, height: valveBottom - valveMid - 1, fill: "var(--secondary-text-color)" }));
       }
       // Parameter changes made here
-      const marks = [...this._marks, ...((this._cal && this._cal.events) || [])].sort((a, b) => a.t - b.t);
+      const marks = [...this._marks.map((m) => ({ t: m.t, label: this._settingText(m.key, m.value, m.pnu) })), ...((this._cal && this._cal.events) || [])].sort((a, b) => a.t - b.t);
       marks.forEach((mark, i) => {
         if (mark.t < x0) return;
         root.appendChild(svg("line", { x1: x(mark.t), x2: x(mark.t), y1: top, y2: valveBottom, stroke: "var(--secondary-text-color)", "stroke-dasharray": "2 3" }));
@@ -998,6 +1012,8 @@ export class MixerWorkshop {
     if (running) {
       if (cal.started) body.appendChild(el("div", "mx-note", fill(t.calStarted, { time: this._time(cal.started) })));
       body.appendChild(el("div", "mx-phase", fill(t.phases[cal.phase] || cal.phase, cal.phase_params || {})));
+      const waiting = Object.entries(cal.deferred || {}).map(([key, value]) => this._settingText(key, value));
+      if (waiting.length) body.appendChild(el("div", "deferred", fill(t.calDeferred, { list: waiting.join(", ") })));
       if (cal.live && cal.live.t90 !== undefined) {
         body.appendChild(
           el("div", "mx-note", fill(t.stepFigures, {
@@ -1015,6 +1031,10 @@ export class MixerWorkshop {
       body.appendChild(el("div", "mx-phase", text));
       if (cal.restore_failed && cal.restore_failed.length) {
         body.appendChild(el("div", "mx-error", fill(t.restoreFailed, { names: cal.restore_failed.join(", ") })));
+      }
+      if (cal.deferred_failed && cal.deferred_failed.length) {
+        const list = cal.deferred_failed.map((key) => t.settings[key] || key).join(", ");
+        body.appendChild(el("div", "mx-error", fill(t.calDeferredFailed, { list })));
       }
       const o = cal.original || {};
       const c = cal.current || {};
@@ -1199,6 +1219,12 @@ export class MixerWorkshop {
     });
     actions.append(write, back);
     sheet.append(error, actions);
+  }
+
+  // Short text of a written or waiting setting, e.g. "Komfort 20,5".
+  _settingText(key, value, pnu) {
+    const t = this._t();
+    return `${t.settings[key] || (pnu ? `ID ${pnu}` : key)} ${typeof value === "string" ? t.modes[value] || value : this._num(value)}`;
   }
 
   _paramText(name, value) {
@@ -1486,8 +1512,6 @@ export class MixerWorkshop {
           value,
         });
         this._params = result.parameters;
-        const shortName = { xp: "Xp", tn: "Tn", runtime: "M", nz: "Nz", min_pulse: "Min." }[name];
-        this._marks.push({ t: Date.now() / 1000, label: `${shortName} ${this._params[name]}` });
         this._message = { ok: true, text: fill(t.written, { name: label, value: this._paramText(name, this._params[name]) }) };
         close();
         this._renderBar();

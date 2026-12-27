@@ -60,6 +60,13 @@ such a controller; other applications can be added as register maps.
   in `.storage`, so a run cut off by a restart is set back at the next start.
   A notification reports the result; the old Xp/Tn can be restored with one
   button. "Suggest only" leaves Xp and Tn untouched.
+  While it runs, changes of the circuit's setpoints, heat curve and mode from
+  anywhere in Home Assistant wait and are written at the end (the last value
+  counts; the number/select shows it as `deferred_value`). Frost protection
+  and manual mode apply at once and stop the run; other settings of the
+  heating and master circuits are refused. Changes made at the controller
+  itself cannot be held back. A plain measurement holds nothing back but marks
+  the changes in the chart.
 - The full parameter list of P330.15 (106 settings from the Danfoss manual)
   besides the registers above. Only the registers above are read by default;
   administrators switch on more in the panel's **Register** tab (search,

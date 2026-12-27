@@ -138,6 +138,7 @@ export class Views {
         h("button", { class: `val ${draft ? "draft" : ""}`, title: `${this.t.change}: ${label}`, disabled: locked, onclick: () => this.edit(item) },
           this.text(item, shown)),
         h("button", { class: "icon-btn", title: `${label} +`, disabled: locked || shown >= item.max, onclick: move(1) }, icon("plus"))),
+      this.deferred(item),
       this.draftBar(item),
     ];
   }
@@ -153,8 +154,16 @@ export class Views {
           class: option === current ? "active" : "", "aria-pressed": String(option === current), disabled: !!draft?.busy,
           onclick: () => this.setDraft(item, option),
         }, this.option(st, option)))),
+      this.deferred(item),
       this.draftBar(item),
     ];
+  }
+
+  // A change that waits for the end of a calibration.
+  deferred(item) {
+    const value = this.stateOf(item)?.attributes.deferred_value;
+    if (value === undefined || value === null) return null;
+    return h("div", { class: "deferred" }, icon("timer-sand"), this.t.deferred.replace("{value}", () => this.text(item, value)));
   }
 
   // ── Changes: prepared by a tap, written after the user confirms ─────────

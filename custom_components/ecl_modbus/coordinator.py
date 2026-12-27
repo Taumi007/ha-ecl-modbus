@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 import time
@@ -30,10 +31,12 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+from .core.codec import encode
 from .core.degree_days import DegreeDays
 from .core.derived import available, compute_all
 from .core.reader import WriteVerifyError, read_values, write_value
 from .core.registers import Application, Register
+from .core.write_hold import Verdict, WriteHold
 
 if TYPE_CHECKING:
     from .calibration import CalibrationStore
@@ -90,6 +93,9 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._slow = tuple(r for r in self.registers if r.slow)
         self.derived = available(r.key for r in self.registers)
         """Values computed from the selected registers."""
+        self.hold: WriteHold | None = None
+        """Set while a calibration runs: which writes wait or are refused."""
+        self.hold_changed: Callable[[], Awaitable[None]] | None = None
         self.degree_days = DegreeDays()
         self._degree_days_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}.degree_days"
@@ -160,9 +166,63 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._track_degree_days(merged)
         return merged
 
-    async def async_write(self, register: Register, value: float | str) -> None:
-        """Write a setting, check it was taken over and publish the new value."""
+    def raise_if_refused(self, register: Register) -> None:
+        """Raise if a running calibration does not allow this setting to change."""
+        if (
+            self.hold is not None
+            and self.hold.verdict(register, None, self.data or {}) is Verdict.REFUSE
+        ):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="calibration_running"
+            )
+
+    def deferred_value(self, key: str) -> float | str | None:
+        """The value a setting gets once the running calibration has ended."""
+        if self.hold is None or (kept := self.hold.deferred.get(key)) is None:
+            return None
+        return kept.value
+
+    async def _async_deferred(self, register: Register, value: float | str) -> bool:
+        """Keep the write for later if a calibration runs; True if kept."""
+        if self.hold is None:
+            return False
+        self.raise_if_refused(register)
+        hold = self.hold
+        if hold.verdict(register, value, self.data or {}) is Verdict.DEFER:
+            encode(register, value)  # refuse a bad value now, not later
+            changed, kept = hold.keep(register.key, value, time.time()), True
+        else:
+            # The direct write is newer than what was kept for this setting.
+            changed, kept = hold.deferred.pop(register.key, None) is not None, False
+        if changed:
+            if kept:
+                LOGGER.info(
+                    "Calibration running: %s = %s is written afterwards",
+                    register.key,
+                    value,
+                )
+            self.async_update_listeners()
+            if self.hold_changed is not None:
+                await self.hold_changed()
+        return kept
+
+    async def async_write(
+        self,
+        register: Register,
+        value: float | str,
+        *,
+        bypass_hold: bool = False,
+        mark: bool = True,
+    ) -> None:
+        """Write a setting, check it was taken over and publish the new value.
+
+        While a calibration runs, some writes wait for its end or are refused
+        (``core/write_hold.py``); ``bypass_hold`` is for its own writes.
+        ``mark`` shows the change in a running measurement.
+        """
         try:
+            if not bypass_hold and await self._async_deferred(register, value):
+                return
             actual = await write_value(self.unit, register, value)
         except ValueError as err:
             raise HomeAssistantError(
@@ -196,3 +256,6 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.async_set_updated_data(
             self._with_derived({**(self.data or {}), register.key: actual})
         )
+        if mark:
+            for sampler in self.config_entry.runtime_data.samplers.values():
+                sampler.note_write(register, actual)
