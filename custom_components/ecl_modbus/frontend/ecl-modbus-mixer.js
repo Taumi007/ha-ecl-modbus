@@ -6,6 +6,7 @@
 // backs up every parameter before it writes one. The automatic calibration
 // (`mixer_calibrate`, `mixer_calibrate_abort`, `mixer_restore`) runs in Home
 // Assistant (calibration.py); this tab only starts it and shows its state.
+import { icon } from "./util.js";
 
 const TEXT = {
   en: {
@@ -349,70 +350,45 @@ const PARAM_ORDER = ["xp", "tn", "runtime", "nz", "min_pulse"];
 const WINDOWS = [5, 15, 30, 60];
 const MAX_SAMPLES = 3700;
 
+// Uses the classes of style.js; only what the workshop adds is here.
 export const STYLE = `
-  .mx-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-  .mx-status { flex: 1 1 220px; font-size: 13px; color: var(--secondary-text-color); }
-  .mx-card { padding: 0 0 12px; margin-bottom: 12px; }
-  .mx-card .body { padding: 4px 16px 0; }
-  .mx-chart { position: relative; touch-action: pan-y; user-select: none; }
+  .mx-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mx-bar:empty { display: none; }
+  .mx-status { flex: 1 1 220px; font-size: 13px; color: var(--cm-sub); }
+  .mx-pick { margin-bottom: 12px; }
+  .mx-card .body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .mx-card { min-width: 0; }
+  .mx-chart { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .mx-chart svg { display: block; width: 100%; overflow: visible; }
-  .mx-chart text { font-size: 11px; fill: var(--secondary-text-color); }
+  .mx-chart text { font-size: 11px; fill: var(--cm-sub); }
   .mx-tip {
-    position: absolute;
-    pointer-events: none;
-    padding: 6px 8px;
-    border-radius: 8px;
-    font-size: 12px;
-    line-height: 1.4;
-    background: var(--card-background-color);
-    color: var(--primary-text-color);
-    border: 1px solid var(--divider-color);
-    box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.2));
-    white-space: nowrap;
+    position: absolute; pointer-events: none; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--cm-div);
+    font-size: 12px; line-height: 1.4; background: var(--cm-card); color: var(--cm-text); white-space: nowrap;
   }
-  .mx-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--secondary-text-color); margin: 6px 0 0; }
+  .mx-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--cm-sub); }
   .mx-legend span { display: inline-flex; align-items: center; gap: 6px; }
   .mx-key { display: inline-block; width: 18px; height: 10px; }
-  .mx-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
-  .mx-figure { padding: 8px 0; }
-  .mx-figure .label { font-size: 12px; color: var(--secondary-text-color); }
-  .mx-figure .value { font-size: 18px; margin-top: 2px; }
-  .mx-note { font-size: 12px; color: var(--secondary-text-color); margin-top: 8px; }
-  .mx-advice { padding: 8px 0; border-top: 1px solid var(--divider-color); }
-  .mx-advice:first-child { border-top: none; }
-  .mx-advice .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .mx-param { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--divider-color); }
-  .mx-param:first-child { border-top: none; }
-  .mx-param .text { flex: 1; min-width: 0; padding: 6px 0; }
-  .mx-param .meta { font-size: 12px; color: var(--secondary-text-color); }
-  .mx-param .val { white-space: nowrap; }
-  .mx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; margin: 8px 0; }
-  .mx-form label { display: grid; min-width: 0; gap: 4px; font-size: 12px; color: var(--secondary-text-color); }
-  .mx-form input {
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    font: inherit;
-    font-size: 16px;
-    padding: 0 12px;
-    border: 1px solid var(--divider-color);
-    border-radius: 8px;
-    background: var(--secondary-background-color);
-    color: var(--primary-text-color);
-    box-sizing: border-box;
-  }
-  .mx-result { font-size: 18px; margin: 4px 0 8px; }
-  .mx-steps { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; color: var(--secondary-text-color); }
-  .mx-ok { color: var(--success-color, var(--primary-color)); font-size: 13px; margin-top: 8px; }
-  .mx-error { color: var(--error-color); font-size: 13px; margin-top: 8px; }
-  .mx-card h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 500; }
-  .mx-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-size: 14px; }
-  .mx-phase { font-size: 15px; margin: 4px 0 8px; }
-  .mx-steps-list { display: grid; gap: 6px; margin: 8px 0; }
-  .mx-step { padding: 6px 0; border-top: 1px solid var(--divider-color); font-size: 13px; }
-  .mx-step:first-child { border-top: none; }
-  .mx-step .meta { color: var(--secondary-text-color); }
-  .mx-sheet-list { margin: 0 0 8px; padding-left: 20px; font-size: 13px; color: var(--secondary-text-color); }
+  .mx-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 12px; }
+  .mx-figure .label { font-size: 12px; color: var(--cm-sub); }
+  .mx-figure .value { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .mx-note { font-size: 12px; line-height: 1.45; color: var(--cm-sub); }
+  .mx-advice { line-height: 1.45; padding-bottom: 10px; border-bottom: 1px solid var(--cm-div); }
+  .mx-advice:last-child { padding-bottom: 0; border-bottom: none; }
+  .mx-advice .actions { margin-top: 8px; }
+  .mx-params { display: flex; flex-direction: column; }
+  .mx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; }
+  .mx-form label { display: grid; align-content: end; min-width: 0; gap: 4px; font-size: 12px; color: var(--cm-sub); }
+  .mx-form input.text { width: 100%; min-width: 0; }
+  .mx-result { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .mx-steps, .mx-sheet-list { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.45; color: var(--cm-sub); }
+  .mx-ok { color: var(--cm-ok); font-size: 13px; }
+  .mx-error { color: var(--cm-bad); font-size: 13px; }
+  .mx-sub { font-weight: 600; }
+  .mx-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .mx-phase { font-size: 15px; line-height: 1.45; }
+  .mx-step { padding: 6px 0; border-bottom: 1px solid var(--cm-div); font-size: 13px; }
+  .mx-step:last-child { border-bottom: none; }
+  .mx-step .meta { color: var(--cm-sub); }
 `;
 
 function fill(template, params) {
@@ -426,6 +402,13 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function iconButton(name, title) {
+  const button = el("button", "icon-btn");
+  button.title = title;
+  button.appendChild(icon(name));
+  return button;
 }
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -607,7 +590,7 @@ export class MixerWorkshop {
 
     const circuits = (this._controller && this._controller.mixers) || [];
     if (circuits.length > 1) {
-      const pick = el("div", "tabs");
+      const pick = el("div", "segment compact mx-pick");
       for (const c of circuits) {
         const b = el("button", c === this._circuit ? "active" : "", t.circuits[c] || c);
         b.addEventListener("click", () => {
@@ -620,13 +603,16 @@ export class MixerWorkshop {
       this._root.appendChild(pick);
     }
 
+    const cards = el("div", "cards");
+    this._root.appendChild(cards);
+
     // Measurement card
-    const card = el("div", "card mx-card");
-    card.appendChild(el("h2", "", t.measuring));
+    const card = el("div", "card wide mx-card");
+    card.appendChild(el("h3", "", t.measuring));
     const body = el("div", "body");
     this._bar = el("div", "mx-bar");
     body.appendChild(this._bar);
-    const windows = el("div", "tabs");
+    const windows = el("div", "segment compact");
     windows.setAttribute("aria-label", t.window);
     for (const minutes of WINDOWS) {
       const b = el("button", minutes === this._window ? "active" : "", `${minutes} min`);
@@ -648,48 +634,48 @@ export class MixerWorkshop {
       span.append(swatch, document.createTextNode(label));
       legend.appendChild(span);
     };
-    key("border-top: 2px solid var(--primary-color); height: 0;", t.legendFlow);
+    key("border-top: 2px solid var(--cm-heat); height: 0;", t.legendFlow);
     key("border-top: 2px dashed var(--primary-text-color); height: 0;", t.legendTarget);
-    key("background: var(--primary-color); opacity: 0.15;", t.legendZone);
+    key("background: var(--cm-heat); opacity: 0.15;", t.legendZone);
     key("background: var(--secondary-text-color); width: 4px;", t.legendValve);
     body.appendChild(legend);
     card.appendChild(body);
-    this._root.appendChild(card);
+    cards.appendChild(card);
     this._resize.observe(this._chart);
 
     // Quality and advice
     const quality = el("div", "card mx-card");
-    quality.appendChild(el("h2", "", t.quality));
+    quality.appendChild(el("h3", "", t.quality));
     this._figures = el("div", "body");
     quality.appendChild(this._figures);
-    this._root.appendChild(quality);
+    cards.appendChild(quality);
 
     const advice = el("div", "card mx-card");
-    advice.appendChild(el("h2", "", t.advice));
+    advice.appendChild(el("h3", "", t.advice));
     this._advice = el("div", "body");
     advice.appendChild(this._advice);
-    this._root.appendChild(advice);
+    cards.appendChild(advice);
 
     // Automatic calibration
     const cal = el("div", "card mx-card");
-    cal.appendChild(el("h2", "", t.calibration));
+    cal.appendChild(el("h3", "", t.calibration));
     this._calBody = el("div", "body");
     cal.appendChild(this._calBody);
-    this._root.appendChild(cal);
+    cards.appendChild(cal);
 
     // Parameters
     const params = el("div", "card mx-card");
-    params.appendChild(el("h2", "", t.parameters));
+    params.appendChild(el("h3", "", t.parameters));
     this._paramsBody = el("div", "body");
     params.appendChild(this._paramsBody);
-    this._root.appendChild(params);
+    cards.appendChild(params);
 
     // Calculators
     const tools = el("div", "card mx-card");
-    tools.appendChild(el("h2", "", t.tools));
+    tools.appendChild(el("h3", "", t.tools));
     this._calcBody = el("div", "body");
     tools.appendChild(this._calcBody);
-    this._root.appendChild(tools);
+    cards.appendChild(tools);
 
     this._renderBar();
     this._drawChart();
@@ -731,19 +717,19 @@ export class MixerWorkshop {
     }
     this._bar.appendChild(status);
     if (this._running) {
-      const restart = el("button", "", t.restart);
+      const restart = el("button", "chip act", t.restart);
       restart.addEventListener("click", () => {
         this._stop();
         this._start();
       });
-      const stop = el("button", "", t.stop);
+      const stop = el("button", "chip act", t.stop);
       stop.addEventListener("click", () => {
         this._stop();
         this._renderBar();
       });
       this._bar.append(restart, stop);
     } else {
-      const start = el("button", "primary", t.start);
+      const start = el("button", "chip act primary", t.start);
       start.addEventListener("click", () => this._start());
       this._bar.appendChild(start);
     }
@@ -827,7 +813,7 @@ export class MixerWorkshop {
         lower.unshift(`${x(s.t).toFixed(1)},${y(s.target - nz / 2).toFixed(1)}`);
       }
       if (upper.length > 1) {
-        root.appendChild(svg("polygon", { points: [...upper, ...lower].join(" "), fill: "var(--primary-color)", "fill-opacity": 0.15 }));
+        root.appendChild(svg("polygon", { points: [...upper, ...lower].join(" "), fill: "var(--cm-heat)", "fill-opacity": 0.15 }));
       }
       const line = (key, attrs) => {
         let d = "";
@@ -847,7 +833,7 @@ export class MixerWorkshop {
         if (d) root.appendChild(svg("path", { d, fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round", ...attrs }));
       };
       line("target", { stroke: "var(--primary-text-color)", "stroke-width": 1.5, "stroke-dasharray": "5 4" });
-      line("flow", { stroke: "var(--primary-color)", "stroke-width": 2 });
+      line("flow", { stroke: "var(--cm-heat)", "stroke-width": 2.5 });
       // Valve pulses: one bar per second the relay was on
       const barWidth = Math.max(1, (width - left - right) / span);
       for (const s of data) {
@@ -873,7 +859,7 @@ export class MixerWorkshop {
 
     // Hover: crosshair and tooltip at the nearest sample
     const cross = svg("line", { y1: top, y2: valveBottom, stroke: "var(--secondary-text-color)", "stroke-width": 1, visibility: "hidden" });
-    const dot = svg("circle", { r: 4, fill: "var(--primary-color)", stroke: "var(--card-background-color)", "stroke-width": 2, visibility: "hidden" });
+    const dot = svg("circle", { r: 4, fill: "var(--cm-heat)", stroke: "var(--card-background-color)", "stroke-width": 2, visibility: "hidden" });
     root.append(cross, dot);
     const tip = el("div", "mx-tip");
     tip.style.display = "none";
@@ -1037,14 +1023,14 @@ export class MixerWorkshop {
         body.appendChild(el("div", "mx-note", `Xp ${this._num(o.xp)} → ${this._num(c.xp)} K · Tn ${this._num(o.tn)} → ${this._num(c.tn)} s`));
         const actions = el("div", "mx-bar");
         if (changed && !cal.restored) {
-          const restore = el("button", "", fill(t.calRestore, { xp: this._num(o.xp), tn: this._num(o.tn) }));
+          const restore = el("button", "chip act", fill(t.calRestore, { xp: this._num(o.xp), tn: this._num(o.tn) }));
           restore.addEventListener("click", () => this._confirmRestore(o));
           actions.appendChild(restore);
         }
         const suggestion = Object.entries(cal.suggestion || {});
         for (const [name, value] of suggestion) {
           if (this._params[name] === value) continue;
-          const apply = el("button", "", fill(t.apply, {
+          const apply = el("button", "chip act", fill(t.apply, {
             name: t.params[name][0],
             from: this._paramText(name, this._params[name]),
             to: this._paramText(name, value),
@@ -1063,7 +1049,7 @@ export class MixerWorkshop {
     }
 
     if (running) {
-      const abort = el("button", "", t.calAbort);
+      const abort = el("button", "chip act", t.calAbort);
       abort.addEventListener("click", () => this._confirmAbort());
       const actions = el("div", "mx-bar");
       actions.appendChild(abort);
@@ -1072,10 +1058,9 @@ export class MixerWorkshop {
     }
 
     body.appendChild(el("div", "mx-note", t.calIntro));
-    const steps = el("div", "tabs");
+    const steps = el("div", "segment compact");
     steps.setAttribute("aria-label", t.calStep);
-    steps.style.alignItems = "center";
-    steps.appendChild(el("span", "mx-note", t.calStep));
+    
     for (const size of [3, 4, 6]) {
       const b = el("button", size === this._calStep ? "active" : "", `${size} K`);
       b.addEventListener("click", () => {
@@ -1084,7 +1069,7 @@ export class MixerWorkshop {
       });
       steps.appendChild(b);
     }
-    body.appendChild(steps);
+    body.append(el("div", "mx-note", t.calStep), steps);
     const toggle = el("div", "mx-toggle");
     toggle.setAttribute("role", "switch");
     toggle.setAttribute("aria-checked", String(this._calSuggestOnly));
@@ -1103,7 +1088,7 @@ export class MixerWorkshop {
       }
     });
     body.appendChild(toggle);
-    const start = el("button", "primary", t.calStart);
+    const start = el("button", "chip act primary", t.calStart);
     start.disabled = this._params.xp === undefined || this._params.xp === null;
     start.addEventListener("click", () => this._confirmStart());
     const actions = el("div", "mx-bar");
@@ -1113,8 +1098,8 @@ export class MixerWorkshop {
 
   _confirmStart() {
     const t = this._t();
-    const { sheet, close } = this._sheet();
-    sheet.appendChild(el("h3", "", fill(t.calConfirm, { circuit: t.circuits[this._circuit] || this._circuit })));
+    const { sheet, close } = this._panel.openSheet(t.calibration);
+    sheet.appendChild(el("div", "question", fill(t.calConfirm, { circuit: t.circuits[this._circuit] || this._circuit })));
     const list = el("ul", "mx-sheet-list");
     for (const point of t.calConfirmPoints) {
       list.appendChild(el("li", "", fill(point, {
@@ -1125,9 +1110,9 @@ export class MixerWorkshop {
     sheet.appendChild(list);
     const error = el("div", "error");
     const actions = el("div", "actions");
-    const back = el("button", "", t.cancel);
+    const back = el("button", "chip act", t.cancel);
     back.addEventListener("click", close);
-    const go = el("button", "primary", t.calStart);
+    const go = el("button", "chip act primary", t.calStart);
     go.addEventListener("click", async () => {
       go.disabled = true;
       back.disabled = true;
@@ -1147,19 +1132,19 @@ export class MixerWorkshop {
         back.disabled = false;
       }
     });
-    actions.append(back, go);
+    actions.append(go, back);
     sheet.append(error, actions);
   }
 
   _confirmAbort() {
     const t = this._t();
-    const { sheet, close } = this._sheet();
-    sheet.appendChild(el("h3", "", t.calAbortConfirm));
+    const { sheet, close } = this._panel.openSheet(t.calibration);
+    sheet.appendChild(el("div", "question", t.calAbortConfirm));
     const error = el("div", "error");
     const actions = el("div", "actions");
-    const back = el("button", "", t.cancel);
+    const back = el("button", "chip act", t.cancel);
     back.addEventListener("click", close);
-    const stop = el("button", "primary", t.calAbort);
+    const stop = el("button", "chip act primary", t.calAbort);
     stop.addEventListener("click", async () => {
       stop.disabled = true;
       try {
@@ -1174,20 +1159,20 @@ export class MixerWorkshop {
         stop.disabled = false;
       }
     });
-    actions.append(back, stop);
+    actions.append(stop, back);
     sheet.append(error, actions);
   }
 
   _confirmRestore(original) {
     const t = this._t();
-    const { sheet, close } = this._sheet();
-    sheet.appendChild(el("h3", "", fill(t.calRestoreConfirm, { xp: this._num(original.xp), tn: this._num(original.tn) })));
+    const { sheet, close } = this._panel.openSheet(t.calibration);
+    sheet.appendChild(el("div", "question", fill(t.calRestoreConfirm, { xp: this._num(original.xp), tn: this._num(original.tn) })));
     sheet.appendChild(el("div", "hint", t.confirmNote));
     const error = el("div", "error");
     const actions = el("div", "actions");
-    const back = el("button", "", t.cancel);
+    const back = el("button", "chip act", t.cancel);
     back.addEventListener("click", close);
-    const write = el("button", "primary", t.write);
+    const write = el("button", "chip act primary", t.write);
     write.addEventListener("click", async () => {
       write.disabled = true;
       back.disabled = true;
@@ -1212,7 +1197,7 @@ export class MixerWorkshop {
         write.textContent = t.write;
       }
     });
-    actions.append(back, write);
+    actions.append(write, back);
     sheet.append(error, actions);
   }
 
@@ -1245,7 +1230,7 @@ export class MixerWorkshop {
         for (const name of names) {
           const b = el(
             "button",
-            "",
+            "chip act",
             fill(t.apply, {
               name: t.params[name][0],
               from: this._paramText(name, this._params[name]),
@@ -1265,20 +1250,21 @@ export class MixerWorkshop {
     if (!this._paramsBody) return;
     const t = this._t();
     this._paramsBody.replaceChildren();
+    const list = el("div", "mx-params");
+    this._paramsBody.appendChild(list);
     for (const name of PARAM_ORDER) {
-      const row = el("div", "mx-param");
+      const row = el("div", "list-row");
       const text = el("div", "text");
       text.append(el("div", "", t.params[name][0]), el("div", "meta", t.params[name][2]));
       const val = el("div", "val", this._paramText(name, this._params[name]));
-      const change = el("button", "", t.change);
+      const change = iconButton("pencil-outline", `${t.change}: ${t.params[name][0]}`);
       change.disabled = this._params[name] === null || this._params[name] === undefined;
       change.addEventListener("click", () => this._edit(name));
       row.append(text, val, change);
-      this._paramsBody.appendChild(row);
+      list.appendChild(row);
     }
     const actions = el("div", "mx-bar");
-    actions.style.marginTop = "8px";
-    const reread = el("button", "", this._paramStatus === "reading" ? t.reading : t.reread);
+    const reread = el("button", "chip act", this._paramStatus === "reading" ? t.reading : t.reread);
     reread.disabled = this._paramStatus === "reading";
     reread.addEventListener("click", () => this._readParameters());
     actions.appendChild(reread);
@@ -1303,8 +1289,8 @@ export class MixerWorkshop {
     this._calcBody.replaceChildren();
 
     // Valve run time
-    this._calcBody.appendChild(el("h3", "", t.runtimeCalc));
-    const kinds = el("div", "tabs");
+    this._calcBody.appendChild(el("div", "mx-sub", t.runtimeCalc));
+    const kinds = el("div", "segment compact");
     for (const [kind, label] of [["seat", t.seat], ["ball", t.ball]]) {
       const b = el("button", c.kind === kind ? "active" : "", label);
       b.addEventListener("click", () => {
@@ -1317,7 +1303,7 @@ export class MixerWorkshop {
     const form = el("div", "mx-form");
     const input = (label, key) => {
       const wrap = el("label", "", label);
-      const field = el("input");
+      const field = el("input", "text");
       field.type = "number";
       field.inputMode = "decimal";
       field.min = "0";
@@ -1343,14 +1329,14 @@ export class MixerWorkshop {
     this._calcBody.append(runtimeResult, runtimeAction);
 
     // Ziegler-Nichols
-    this._calcBody.appendChild(el("h3", "", t.znCalc));
+    this._calcBody.appendChild(el("div", "mx-sub", t.znCalc));
     const steps = el("ol", "mx-steps");
     for (const s of t.znSteps) steps.appendChild(el("li", "", s));
     this._calcBody.appendChild(steps);
     const zn = el("div", "mx-form");
     const znInput = (label, key) => {
       const wrap = el("label", "", label);
-      const field = el("input");
+      const field = el("input", "text");
       field.type = "number";
       field.inputMode = "decimal";
       field.min = "0";
@@ -1368,7 +1354,7 @@ export class MixerWorkshop {
     const xpField = znInput(t.criticalXp, "xpCrit");
     if (!c.xpCrit && this._params.xp) xpField.value = c.xpCrit = String(this._params.xp);
     this._calcBody.appendChild(zn);
-    const fromMeasurement = el("button", "", t.fromMeasurement);
+    const fromMeasurement = el("button", "chip act", t.fromMeasurement);
     fromMeasurement.disabled = !osc;
     fromMeasurement.addEventListener("click", () => {
       const current = this._analysis && this._analysis.oscillation;
@@ -1396,7 +1382,7 @@ export class MixerWorkshop {
         }`;
         const value = clamp("runtime", seconds);
         if (this._params.runtime !== undefined && this._params.runtime !== null && value !== this._params.runtime) {
-          const apply = el("button", "", fill(t.apply, {
+          const apply = el("button", "chip act", fill(t.apply, {
             name: t.params.runtime[0],
             from: this._paramText("runtime", this._params.runtime),
             to: this._paramText("runtime", value),
@@ -1417,7 +1403,7 @@ export class MixerWorkshop {
         znResult.textContent = `Tn = ${tn} s · Xp = ${xp} K`;
         for (const [name, value] of [["tn", tn], ["xp", xp]]) {
           if (this._params[name] === undefined || this._params[name] === null || this._params[name] === value) continue;
-          const apply = el("button", "", fill(t.apply, {
+          const apply = el("button", "chip act", fill(t.apply, {
             name: t.params[name][0],
             from: this._paramText(name, this._params[name]),
             to: this._paramText(name, value),
@@ -1436,10 +1422,9 @@ export class MixerWorkshop {
   _edit(name) {
     const t = this._t();
     const [lo, hi] = LIMITS[name];
-    const { backdrop, sheet, close } = this._sheet();
-    sheet.appendChild(el("h3", "", t.params[name][0]));
+    const { sheet, close } = this._panel.openSheet(t.params[name][0]);
     const stepper = el("div", "stepper");
-    const minus = el("button", "", "−");
+    const minus = iconButton("minus", "−");
     const field = el("input");
     field.type = "number";
     field.inputMode = "numeric";
@@ -1447,7 +1432,7 @@ export class MixerWorkshop {
     field.max = hi;
     field.step = 1;
     field.value = this._params[name];
-    const plus = el("button", "", "+");
+    const plus = iconButton("plus", "+");
     const bump = (dir) => {
       field.value = Math.min(hi, Math.max(lo, (Number(field.value) || 0) + dir));
     };
@@ -1456,42 +1441,27 @@ export class MixerWorkshop {
     stepper.append(minus, field, plus);
     const hint = el("div", "hint", `${lo} … ${hi} ${t.params[name][1]} · ${t.params[name][2]}`);
     const actions = el("div", "actions");
-    const cancel = el("button", "", t.cancel);
+    const cancel = el("button", "chip act", t.cancel);
     cancel.addEventListener("click", close);
-    const next = el("button", "primary", t.change);
+    const next = el("button", "chip act primary", t.change);
     next.addEventListener("click", () => {
       const v = Number(field.value);
       if (!Number.isInteger(v) || v < lo || v > hi) {
         hint.className = "error";
         return;
       }
-      backdrop.remove();
       this._confirm(name, v);
     });
-    actions.append(cancel, next);
+    actions.append(next, cancel);
     sheet.append(stepper, hint, actions);
-  }
-
-  _sheet() {
-    const backdrop = el("div", "backdrop");
-    const sheet = el("div", "sheet");
-    sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-modal", "true");
-    backdrop.appendChild(sheet);
-    const close = () => backdrop.remove();
-    backdrop.addEventListener("click", (ev) => {
-      if (ev.target === backdrop) close();
-    });
-    this._panel.shadowRoot.appendChild(backdrop);
-    return { backdrop, sheet, close };
   }
 
   _confirm(name, value) {
     const t = this._t();
-    const { sheet, close } = this._sheet();
+    const { sheet, close } = this._panel.openSheet(t.params[name][0]);
     const label = t.params[name][0];
     sheet.appendChild(
-      el("h3", "", fill(t.confirm, {
+      el("div", "question", fill(t.confirm, {
         name: label,
         from: this._paramText(name, this._params[name]),
         to: this._paramText(name, value),
@@ -1500,9 +1470,9 @@ export class MixerWorkshop {
     sheet.appendChild(el("div", "hint", t.confirmNote));
     const error = el("div", "error");
     const actions = el("div", "actions");
-    const back = el("button", "", t.cancel);
+    const back = el("button", "chip act", t.cancel);
     back.addEventListener("click", close);
-    const write = el("button", "primary", t.write);
+    const write = el("button", "chip act primary", t.write);
     write.addEventListener("click", async () => {
       write.disabled = true;
       back.disabled = true;
@@ -1532,7 +1502,7 @@ export class MixerWorkshop {
         write.textContent = t.write;
       }
     });
-    actions.append(back, write);
+    actions.append(write, back);
     sheet.append(error, actions);
   }
 }

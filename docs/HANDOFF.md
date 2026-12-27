@@ -1,7 +1,13 @@
 # Handover
 
-## State (0.6.0)
+## State (0.7.0)
 
+- 0.7.0: panel rebuilt in the look of ha-vaillant-ebusd (`style.js` and
+  `util.js` started as copies). Overview tiles, tabs per part of the plant,
+  prepared changes with a confirmation bar in the card, one sheet
+  (`panel.openSheet`) for all editors including the mixer's. The modules are
+  served at `/ecl_modbus_static/<version>/`, so raise the version whenever a
+  frontend file changes. `tests/ui/` has a mock page and `shot.js`.
 - Integration for ECL Comfort 310, application P330.15, over the shared Modbus
   connection. Config flow (user, reconfigure), options flow (poll intervals),
   sensors, binary sensors, selects (operating modes), numbers (setpoints, heat

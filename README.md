@@ -21,6 +21,8 @@ such a controller; other applications can be added as register maps.
 - Numbers: comfort and setback room temperature, heat curve, hot water target.
 - A sidebar panel **ECL** that shows the plant per section and lets you change
   modes and settings, with a confirmation step before anything is written.
+  Same look as the panel of ha-vaillant-ebusd: overview tiles, then tabs for
+  heating, hot water and district heating.
   It works in the Home Assistant iPhone app.
 - A thermostat for heating circuit 1 (`climate`): presets are the
   controller's modes, the target is the comfort setpoint (setback setpoint in

@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 venv*/
 .coverage
+/tests/ui/data.json
+/tests/ui/mdi.js

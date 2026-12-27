@@ -27,8 +27,12 @@
 - Code, comments and commit messages in English; UI strings in `strings.json`,
   `translations/en.json` and `translations/de.json` (keep all three in sync).
   German entity names follow the user's former YAML names on purpose.
-- Sidebar panel: `custom_components/ecl_modbus/frontend/ecl-modbus-panel.js`,
-  plain ES module, no build step, HA theme variables only, usable in the HA
+- Sidebar panel: `custom_components/ecl_modbus/frontend/`, entry
+  `ecl-modbus-panel.js` (`views.js` tabs for everyone, `admin.js` admin tabs,
+  `style.js`, `i18n.js`, `util.js`), look of ha-vaillant-ebusd, no dependency on
+  it; a tap only prepares a change, a confirmation writes it. Served below a
+  path with the version. Screenshots and click test: `tests/ui/shot.js`.
+  Plain ES modules, no build step, HA theme variables only, usable in the HA
   iPhone app (bottom sheet, 44 px touch targets). Structure from the
   `ecl_modbus/get` websocket command, values from entity states; the admin-only
   Register tab uses `ecl_modbus/registers` and `ecl_modbus/set_registers`; the

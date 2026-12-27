@@ -24,21 +24,23 @@ def _version() -> str:
 
 async def async_register_panel(hass: HomeAssistant) -> None:
     """Serve the panel files and add the sidebar entry (once)."""
+    version = await hass.async_add_executor_job(_version)
+    # The version is part of the path, so an update reloads every module.
+    static_url = f"{PANEL_STATIC_URL}/{version}"
     if not hass.data.get(_STATIC_REGISTERED):
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(PANEL_STATIC_URL, str(FRONTEND_DIR), False)]
+            [StaticPathConfig(static_url, str(FRONTEND_DIR), False)]
         )
         hass.data[_STATIC_REGISTERED] = True
     if hass.data.get(_PANEL_REGISTERED):
         return
-    version = await hass.async_add_executor_job(_version)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_COMPONENT,
         sidebar_title="ECL",
         sidebar_icon="mdi:radiator",
-        module_url=f"{PANEL_STATIC_URL}/ecl-modbus-panel.js?v={version}",
+        module_url=f"{static_url}/ecl-modbus-panel.js",
         require_admin=False,
     )
     hass.data[_PANEL_REGISTERED] = True
