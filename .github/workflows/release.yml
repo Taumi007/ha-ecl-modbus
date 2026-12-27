@@ -1,0 +1,78 @@
+name: Release
+
+# Every push to main whose version (manifest.json) has no release yet runs the
+# checks and creates the GitHub release. A version with a pre-release part
+# (e.g. 0.7.0-beta.1) becomes a pre-release. Notes come from CHANGELOG.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(jq -er .version custom_components/ecl_modbus/manifest.json)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Invalid version in manifest.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::notice::v$version is already released. Raise the version in manifest.json for a new release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python
+        if: steps.version.outputs.new == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Check
+        if: steps.version.outputs.new == 'true'
+        run: |
+          pip install -r requirements_test.txt ruff
+          ruff check .
+          ruff format --check .
+          for f in custom_components/ecl_modbus/frontend/*.js; do
+            node --input-type=module --check < "$f"
+          done
+          pytest -q
+
+      - name: Create release
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $1 == "##" {found = ($2 == v); next}
+            found {print}
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            git log -1 --pretty=%B > "$RUNNER_TEMP/notes.md"
+          fi
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

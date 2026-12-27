@@ -79,5 +79,8 @@
 
 ## Release
 
-Bump `version` in `manifest.json`, tag `vX.Y.Z`, create a GitHub release; HACS
-picks up releases (or the default branch if there are none).
+Raise `version` in `manifest.json`, add a section to `CHANGELOG.md` (German)
+and push to `main`: `.github/workflows/release.yml` runs the checks and creates
+tag and release. Versions with `-beta.N` become pre-releases, which Home
+Assistant offers only with beta versions switched on for the repository. A push
+without a new version creates no release.

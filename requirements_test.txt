@@ -5,3 +5,5 @@ pymodbus==3.13.1
 modbus-connection[tmodbus]==4.12.8
 tmodbus==1.1.0
 home-assistant-frontend==20261125.5
+# As pinned by Home Assistant; newer versions break its test fixtures.
+habluetooth==7.2.1
