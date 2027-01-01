@@ -71,8 +71,12 @@
   AUSSEN). Setup removes registry entries whose platform changed.
 - Register map: `core/applications/p330_15.py`, taken from the owner's working
   `modbus:` YAML hub (`packages/configuration_pack_ecl310.yaml` on their Home
-  Assistant). Not yet checked against the Danfoss Modbus document for P330
-  (AQ120086463710de-000601.pdf on assets.danfoss.com).
+  Assistant). Checked on 2027-01-01 against Danfoss "Kommunikationsbeschreibung
+  Regler ECL 296/310 Modbus TCP" (AX582049395140de-000101), which lists the
+  PNUs for all applications: every curated PNU means what we use it for (the
+  outputs 4001-4003, 4007 and 4010 lie in ranges it only abbreviates). It gives
+  no scaling for the heat meter (6006-6015), and calls all scalings a guideline
+  (Xp 11184: 10 there, whole K in the P330 manual and on the controller).
 
 ## Known gaps / open questions
 
@@ -82,10 +86,15 @@
   Nz 1 K. Master limit Y1/Y2 (15116/15117) 25.0 with unit "Wh, kW".
 - Binary sensors read bit 0 of the register, like the YAML hub did. On the
   owner's controller PNU 11052 (circuit 1 hot water priority) holds a non-zero
-  value with bit 0 clear; what the other bits mean is still to be checked.
+  value with bit 0 clear. Danfoss lists it as "TWW Prior.", a setting (P330
+  manual p. 98: 11052 "AUS/EIN/AUS", 15052 "OFF; ON"), not a live state: from
+  2026-12-25 to 2027-01-01 it stayed off through nine hot water charges. The
+  live sign of a charge is the hot water pump (4010). Entity, reason text and
+  calibration check still treat it as live.
 
-- The YAML had three "Raum … A S13" registers (10212-10214) that all read 192;
-  left out until the document says what they are.
+- The YAML had three "Raum … A S13" registers (10212-10214) that all read 192.
+  Danfoss: 10212 raw sensor 12, 10213 raw sensor 13 of room unit ECA 30 A,
+  10214 reserved for it. Left out; 192 presumably means nothing is connected.
 - Setpoint ranges for numbers are conservative (room 10-30 °C, hot water
   45-65 °C, heat curve 0.1-4.0); widen only from the Danfoss document.
 - Whether the controller accepts two TCP connections at once matters while the

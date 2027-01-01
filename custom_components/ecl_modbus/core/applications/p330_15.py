@@ -2,8 +2,8 @@
 
 Every address here comes from a working ``modbus:`` YAML configuration of an
 ECL Comfort 310 running P330.15; the comments give the Danfoss parameter number
-(PNU = address + 1). Registers are added here once they are checked against the
-Danfoss Modbus documentation for the application.
+(PNU = address + 1). The PNUs were checked against the Danfoss Modbus TCP
+description of the ECL 296/310 (AX582049395140de-000101).
 """
 
 from __future__ import annotations
