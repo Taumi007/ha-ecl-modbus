@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from modbus_connection import IllegalDataAddressError, ModbusConnectionError
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
@@ -20,7 +21,7 @@ from custom_components.ecl_modbus.const import (
 
 USER_INPUT = {
     CONF_NAME: "ECL310",
-    CONF_HOST: " 10.10.1.77 ",
+    CONF_HOST: " 192.0.2.77 ",
     CONF_PORT: 502,
     CONF_UNIT_ID: 254,
     CONF_APPLICATION: "p330_15",
@@ -39,12 +40,12 @@ async def test_user_flow(hass: HomeAssistant, patch_modbus) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "ECL310"
     assert result["data"] == {
-        CONF_HOST: "10.10.1.77",
+        CONF_HOST: "192.0.2.77",
         CONF_PORT: 502,
         CONF_UNIT_ID: 254,
         CONF_APPLICATION: "p330_15",
     }
-    assert result["result"].unique_id == "10.10.1.77:502:254"
+    assert result["result"].unique_id == "192.0.2.77:502:254"
 
 
 @pytest.mark.parametrize(
@@ -125,9 +126,56 @@ async def test_reconfigure(
     await hass.async_block_till_done()
     result = await config_entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, CONF_HOST: "10.10.1.78", CONF_NAME: "ECL"}
+        result["flow_id"], {**USER_INPUT, CONF_HOST: "192.0.2.78", CONF_NAME: "ECL"}
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert config_entry.data[CONF_HOST] == "10.10.1.78"
+    assert config_entry.data[CONF_HOST] == "192.0.2.78"
     assert config_entry.title == "ECL"
+
+
+async def test_new_address_keeps_entities(
+    hass: HomeAssistant, patch_modbus, config_entry: MockConfigEntry
+) -> None:
+    """Entities keep their ID, name and device when the address changes."""
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    before = er.async_entries_for_config_entry(registry, config_entry.entry_id)
+    climate = next(e for e in before if e.domain == "climate")
+    registry.async_update_entity(
+        climate.entity_id, new_entity_id="climate.my_circuit", name="Mine"
+    )
+    device_id = climate.device_id
+
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_HOST: "192.0.2.78"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    after = er.async_entries_for_config_entry(registry, config_entry.entry_id)
+    assert len(after) == len(before)
+    assert all(e.unique_id.startswith("192.0.2.78:502:254_") for e in after)
+    kept = registry.async_get("climate.my_circuit")
+    assert (kept.name, kept.device_id) == ("Mine", device_id)
+    assert hass.states.get("climate.my_circuit").state == "heat"
+    devices = dr.async_entries_for_config_entry(
+        dr.async_get(hass), config_entry.entry_id
+    )
+    assert [d.id for d in devices] == [device_id]
+
+
+async def test_reconfigure_to_a_known_controller(
+    hass: HomeAssistant, patch_modbus, config_entry: MockConfigEntry
+) -> None:
+    """The address of another entry is refused."""
+    config_entry.add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id="192.0.2.78:502:254").add_to_hass(hass)
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_HOST: "192.0.2.78"}
+    )
+    assert result["reason"] == "already_configured"
+    assert config_entry.data[CONF_HOST] == "192.0.2.77"

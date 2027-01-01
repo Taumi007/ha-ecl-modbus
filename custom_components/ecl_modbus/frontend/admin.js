@@ -172,7 +172,7 @@ export class AdminViews {
       reg.status = this.t.saved;
       await this.p.load(false); // the other tabs follow the new entities
     } catch (err) {
-      reg.status = message(err);
+      reg.status = err?.code === "busy" ? this.t.calibrationRunning : message(err);
       reg.error = true;
     }
     reg.saving = false;

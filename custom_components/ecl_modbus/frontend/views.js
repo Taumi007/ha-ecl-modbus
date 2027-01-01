@@ -99,7 +99,7 @@ export class Views {
     const a = this.state("circuit_1_thermostat")?.attributes;
     const template = this.t.reasons[a?.reason_code];
     if (!template) return a?.reason || null;
-    return Object.entries(a.reason_params || {}).reduce((text, [k, v]) => text.replace(`{${k}}`, typeof v === "number" ? this.p.number(v) : v), template);
+    return Object.entries(a.reason_params || {}).reduce((text, [k, v]) => text.replace(`{${k}}`, num(v) === null ? v : this.p.number(num(v))), template);
   }
 
   // ── Controls ────────────────────────────────────────────────────────────

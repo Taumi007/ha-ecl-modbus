@@ -43,8 +43,9 @@
   the circuit's "Min. Temperatur" (11177 / 15177): the flow target becomes
   max(heat curve, limit). Websocket `mixer_calibrate`, `mixer_calibrate_abort`,
   `mixer_restore`; state is pushed as `calibration` events on the
-  `mixer_subscribe` stream and returned by `mixer_parameters`. Not yet run
-  on the owner's controller; tuning factors are first guesses (oscillating
+  `mixer_subscribe` stream and returned by `mixer_parameters`. Run on the
+  owner's controller for both circuits (circuit 1 suggest only, master
+  converged); tuning factors are first guesses (oscillating
   Xp x1.5, overshoot > 25 % Xp x1.3 Tn x1.2, > 10 % Xp x1.15, slow Xp x0.8,
   offset Xp x0.9 Tn x0.7). The passive measurement now says "no
   excitation" when the flow stays in the neutral zone without pulses.
@@ -55,6 +56,13 @@
   and written after the restore, also after a restart (dropped after 1 h or
   when frost protection/manual mode is on). `MixerSampler.note_write` sends
   `mark` events for writes during a measurement.
+- 0.7.0-beta.3: `async_unload_entry` stops a running calibration and waits up
+  to 20 s for its restore; if that fails, the original values stay stored for
+  the next setup, and `async_remove_entry` names them in a notification before
+  it deletes the stored files. Unique IDs still start with the entry's unique
+  ID (host:port:unit): `_async_follow_address` renames them at setup after the
+  address changed. Degree days are saved with `async_save` every 5 minutes
+  (`async_delay_save` was put off by every poll).
 - Parameter catalog: `core/applications/p330_catalog.py`, 106 subtype-15
   parameters from the manual's appendix (pages 159-170), keys `param_<ID>`,
   slow cycle, off by default. Since 0.4.0 numbers or selects (writable):
@@ -82,7 +90,7 @@
   45-65 °C, heat curve 0.1-4.0); widen only from the Danfoss document.
 - Whether the controller accepts two TCP connections at once matters while the
   YAML hub runs in parallel; watch for timeouts.
-- No climate entities; modes and setpoints are separate select/number entities.
+- The write hold has not been tried in a calibration on the owner's controller.
 
 ## Release
 

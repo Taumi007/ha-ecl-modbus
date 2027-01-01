@@ -6,7 +6,7 @@ connection that Home Assistant provides since 2026.9, so the controller shows
 up under **Settings → Connectivity → Modbus** and can share its connection with
 other integrations.
 
-Status: first version, built and tested for an **ECL Comfort 310 with
+Status: beta, built and tested for an **ECL Comfort 310 with
 application P330.15**. The register map comes from a configuration that ran on
 such a controller; other applications can be added as register maps.
 
@@ -57,12 +57,14 @@ such a controller; other applications can be added as register maps.
   adjusts again; at most four steps. It stops and sets everything back when
   the pump stops, hot water priority starts, the circuit leaves automatic
   mode or the target moves for another reason. The original values are kept
-  in `.storage`, so a run cut off by a restart is set back at the next start.
+  in `.storage`, so a run cut off by a restart is set back at the next start;
+  reloading, disabling or removing the integration sets them back first.
   A notification reports the result; the old Xp/Tn can be restored with one
   button. "Suggest only" leaves Xp and Tn untouched.
   While it runs, changes of the circuit's setpoints, heat curve and mode from
   anywhere in Home Assistant wait and are written at the end (the last value
-  counts; the number/select shows it as `deferred_value`). Frost protection
+  counts; the number/select shows it as `deferred_value`, the thermostat as
+  `deferred_temperature` and `deferred_preset_mode`). Frost protection
   and manual mode apply at once and stop the run; other settings of the
   heating and master circuits are refused. Changes made at the controller
   itself cannot be held back. A plain measurement holds nothing back but marks
@@ -76,7 +78,8 @@ such a controller; other applications can be added as register maps.
   starts with OFF accept their OFF value (attribute `off_value`, shown as
   "AUS" in the panel).
 
-Writes only happen when you change a select or number. Each write is range
+Writes only happen when you change a setting (select, number, thermostat, water
+heater or the panel) or start a calibration. Each write is range
 checked before it is sent and read back afterwards; if the controller keeps a
 different value, Home Assistant reports an error.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.water_heater import (
+    ATTR_OPERATION_MODE,
     WaterHeaterEntity,
     WaterHeaterEntityFeature,
 )
@@ -98,7 +99,9 @@ class HotWater(EclDeviceEntity, WaterHeaterEntity):
         return {"charging_pump": self.data.get("dhw_pump")}
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Write the hot water setpoint."""
+        """Write the mode if one is given, then the hot water setpoint."""
+        if (mode := kwargs.get(ATTR_OPERATION_MODE)) is not None:
+            await self.async_set_operation_mode(mode)
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
         await self.coordinator.async_write(self._setpoint, temperature)

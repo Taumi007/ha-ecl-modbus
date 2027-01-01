@@ -46,6 +46,10 @@ class ParameterStore:
         data = await self._store.async_load() or {}
         self.snapshots = data.get("snapshots", [])
 
+    async def async_remove(self) -> None:
+        """Delete the stored snapshots."""
+        await self._store.async_remove()
+
     async def async_create(self, coordinator: EclCoordinator) -> dict[str, Any]:
         """Read all parameters and keep them as the newest snapshot."""
         registers = parameter_registers(coordinator)

@@ -89,9 +89,9 @@ def config_entry() -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         title="ECL310",
-        unique_id=f"10.10.1.77:502:{UNIT_ID}",
+        unique_id=f"192.0.2.77:502:{UNIT_ID}",
         data={
-            CONF_HOST: "10.10.1.77",
+            CONF_HOST: "192.0.2.77",
             CONF_PORT: 502,
             CONF_UNIT_ID: UNIT_ID,
             CONF_APPLICATION: "p330_15",

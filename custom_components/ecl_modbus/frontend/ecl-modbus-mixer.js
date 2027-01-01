@@ -142,6 +142,7 @@ const TEXT = {
     restoreFailed: "Could not set back: {names}. Please check at the controller.",
     calErrors: {
       user: "stopped by you",
+      unload: "the integration was reloaded or switched off",
       pump_off: "the circuit pump is off (no heat demand)",
       dhw_priority: "hot water priority is active",
       mode: "the circuit is not in automatic mode",
@@ -311,6 +312,7 @@ const TEXT = {
     restoreFailed: "Konnte nicht zurückstellen: {names}. Bitte am Regler prüfen.",
     calErrors: {
       user: "von dir beendet",
+      unload: "die Integration wurde neu geladen oder ausgeschaltet",
       pump_off: "die Heizkreispumpe ist aus (kein Wärmebedarf)",
       dhw_priority: "Warmwasser-Vorrang ist aktiv",
       mode: "der Heizkreis ist nicht im Automatikbetrieb",

@@ -564,3 +564,132 @@ async def test_writes_are_marked_in_a_measurement(
     assert (mark["key"], mark["value"]) == ("circuit_1_comfort_setpoint", 21.5)
     assert sampler.state()["marks"] == [mark]
     remove()
+
+
+async def test_disabling_restores_first(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    plant,
+    fast,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry that unloads during a run leaves no raised limit behind."""
+    monkeypatch.setattr(calibration_module, "HOLD_SECONDS", 60.0)
+    await _setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    await _start(hass, config_entry, client)
+    calibration = await _until_watching(config_entry)
+    assert patch_modbus.holding[MIN_LIMIT] == 45
+
+    # Changing the registers would reload the entry: refused.
+    await client.send_json_auto_id(
+        {
+            "type": "ecl_modbus/set_registers",
+            "entry_id": config_entry.entry_id,
+            "registers": ["outdoor_temperature"],
+        }
+    )
+    assert (await client.receive_json())["error"]["code"] == "busy"
+    assert calibration.running
+
+    store = config_entry.runtime_data.calibration_store
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    assert patch_modbus.holding[MIN_LIMIT] == 22
+    assert patch_modbus.holding[XP] == 18
+    assert calibration.error == {"code": "unload"}
+    assert store.active is None
+
+
+async def test_unload_without_controller_keeps_the_values(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    plant,
+    fast,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If the restore fails, the next setup still knows the old values."""
+    monkeypatch.setattr(calibration_module, "HOLD_SECONDS", 60.0)
+    await _setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    await _start(hass, config_entry, client)
+    await _until_watching(config_entry)
+    runtime = config_entry.runtime_data
+
+    async def fail(*args: Any, **kwargs: Any) -> None:
+        raise HomeAssistantError("offline")
+
+    monkeypatch.setattr(runtime.coordinator, "async_write", fail)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    assert runtime.calibration_store.active["restore"]["param_11177"] == 22
+    assert patch_modbus.holding[MIN_LIMIT] == 45
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=False)
+    deadline = time.monotonic() + 5
+    while patch_modbus.holding[MIN_LIMIT] != 22:
+        assert time.monotonic() < deadline
+        await asyncio.sleep(0.01)
+
+
+async def test_removal_names_values_not_restored(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a controller to write to, the user gets the original values."""
+    notes: list[str] = []
+    monkeypatch.setattr(
+        calibration_module.persistent_notification,
+        "async_create",
+        lambda hass, message, **kwargs: notes.append(message),
+    )
+    key = f"ecl_modbus.{config_entry.entry_id}.calibration"
+    hass_storage[key] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": key,
+        "data": {
+            "active": {
+                "circuit": "circuit_1",
+                "started": 0,
+                "restore": {"param_11177": 22},
+            },
+            "last": {},
+        },
+    }
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_remove(config_entry.entry_id)
+    assert "(11177) = 22" in notes[0]
+    assert key not in hass_storage
+
+
+async def test_target_moving_before_the_first_step(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    plant,
+    fast,
+    hass_ws_client: WebSocketGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target that keeps moving ends the run before anything is written."""
+    monkeypatch.setattr(calibration_module, "BASELINE_SECONDS", 0.5)
+    await _setup(hass, config_entry)
+    writes: list[Any] = []
+    patch_modbus.on_write(writes.append)
+    client = await hass_ws_client(hass)
+    await _start(hass, config_entry, client)
+    calibration = config_entry.runtime_data.samplers["circuit_1"].calibration
+    level = 23
+    while calibration.running:
+        # The plant's target follows its limit, as if the heat curve rose.
+        level = 45 if level != 45 else 60
+        patch_modbus.holding[MIN_LIMIT] = level
+        await asyncio.sleep(0.1)
+    assert calibration.error["code"] == "target_changed"
+    assert calibration.steps == []
+    assert writes == []

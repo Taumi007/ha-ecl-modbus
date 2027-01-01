@@ -163,3 +163,25 @@ def test_catalog_encoding() -> None:
     assert encode(target, "RAUM") == [1]
     meter = APP.by_key("param_11109")  # EM1; ...; OFF
     assert decode(meter, [5]) == "OFF"
+
+
+def test_heat_unknown_after_days_offline() -> None:
+    """The heat used while nothing was read does not count for one day."""
+    tracker = DegreeDays()
+    tracker.update(date(2026, 1, 1), 0, 0, 1000)
+    tracker = DegreeDays(tracker.as_dict())
+    start = 4 * 86400
+    for hour in range(24):
+        tracker.update(date(2026, 1, 5), start + hour * 3600, 0, 1400 + hour * 2)
+    tracker = DegreeDays(tracker.as_dict())
+    assert tracker.update(date(2026, 1, 6), start + 86400, 0, 1448)
+    assert tracker.result["degree_days"] == 20
+    assert tracker.result["heat"] is None
+    assert tracker.result["heat_per_degree_day"] is None
+    # The day after is measured normally again.
+    for hour in range(1, 24):
+        tracker.update(
+            date(2026, 1, 6), start + 86400 + hour * 3600, 0, 1448 + hour * 2
+        )
+    tracker.update(date(2026, 1, 7), start + 2 * 86400, 0, 1496)
+    assert tracker.result["heat"] == 48

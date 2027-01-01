@@ -11,13 +11,27 @@ from homeassistant.components.modbus import async_get_unit
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.typing import ConfigType
 from modbus_connection import ModbusTcpParams
 
-from .calibration import CalibrationStore, async_restore_interrupted
+from .calibration import (
+    CalibrationStore,
+    async_notify_not_restored,
+    async_restore_interrupted,
+    async_stop_calibrations,
+)
 from .const import CONF_APPLICATION, CONF_UNIT_ID, DOMAIN, READ_TIMEOUT
-from .coordinator import EclConfigEntry, EclCoordinator, EclRuntimeData
+from .coordinator import (
+    EclConfigEntry,
+    EclCoordinator,
+    EclRuntimeData,
+    degree_days_store,
+)
 from .core.applications import APPLICATIONS
 from .entity import entity_keys, key_unique_id
 from .panel import async_register_panel, async_unregister_panel
@@ -78,6 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
     entry.runtime_data = EclRuntimeData(
         coordinator, application, parameters, calibration_store
     )
+    _async_follow_address(hass, entry)
     _async_remove_unselected(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -95,6 +110,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool:
     """Unload a config entry."""
+    # Nobody may be there to restore the controller after the unload (the entry
+    # can be disabled or removed), so a running calibration does it now.
+    await async_stop_calibrations(entry)
+    await entry.runtime_data.coordinator.async_save_degree_days()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         for sampler in entry.runtime_data.samplers.values():
@@ -107,6 +126,42 @@ async def async_unload_entry(hass: HomeAssistant, entry: EclConfigEntry) -> bool
         if not others:
             async_unregister_panel(hass)
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: EclConfigEntry) -> None:
+    """Delete what the entry stored; say so if the controller is not restored."""
+    calibration_store = CalibrationStore(hass, entry.entry_id)
+    await calibration_store.async_load()
+    if calibration_store.active:
+        await async_notify_not_restored(hass, entry, calibration_store.active)
+    await calibration_store.async_remove()
+    await ParameterStore(hass, entry.entry_id).async_remove()
+    await degree_days_store(hass, entry).async_remove()
+
+
+@callback
+def _async_follow_address(hass: HomeAssistant, entry: EclConfigEntry) -> None:
+    """Keep device and entities when the controller's address was changed.
+
+    Their IDs start with the entry's unique ID, which holds the address.
+    """
+    new = entry.unique_id or entry.entry_id
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        old = next((i[1] for i in device.identifiers if i[0] == DOMAIN), new)
+        if old == new or devices.async_get_device(identifiers={(DOMAIN, new)}):
+            continue
+        for entity in er.async_entries_for_device(
+            entities, device.id, include_disabled_entities=True
+        ):
+            if entity.platform != DOMAIN or not entity.unique_id.startswith(f"{old}_"):
+                continue
+            entities.async_update_entity(
+                entity.entity_id,
+                new_unique_id=f"{new}{entity.unique_id.removeprefix(old)}",
+            )
+        devices.async_update_device(device.id, new_identifiers={(DOMAIN, new)})
 
 
 @callback

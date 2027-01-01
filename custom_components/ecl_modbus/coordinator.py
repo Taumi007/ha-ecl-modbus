@@ -45,7 +45,16 @@ if TYPE_CHECKING:
 
 COMMUNICATION_ERRORS = (ModbusConnectionError, ModbusTimeoutError, ModbusProtocolError)
 
+DEGREE_DAYS_SAVE_INTERVAL = 300.0
+
 type EclConfigEntry = ConfigEntry[EclRuntimeData]
+
+
+def degree_days_store(
+    hass: HomeAssistant, entry: EclConfigEntry
+) -> Store[dict[str, Any]]:
+    """Where the degree-day state of an entry is kept."""
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.degree_days")
 
 
 @dataclass
@@ -97,9 +106,8 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Set while a calibration runs: which writes wait or are refused."""
         self.hold_changed: Callable[[], Awaitable[None]] | None = None
         self.degree_days = DegreeDays()
-        self._degree_days_store: Store[dict[str, Any]] = Store(
-            hass, 1, f"{DOMAIN}.{entry.entry_id}.degree_days"
-        )
+        self._degree_days_store = degree_days_store(hass, entry)
+        self._degree_days_saved: float | None = None
 
     @property
     def tracks_degree_days(self) -> bool:
@@ -115,17 +123,29 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _with_derived(self, values: dict[str, Any]) -> dict[str, Any]:
         return {**values, **compute_all(self.derived, values)}
 
-    def _track_degree_days(self, values: dict[str, Any]) -> None:
+    async def async_save_degree_days(self) -> None:
+        """Write the degree-day state now."""
+        if self.tracks_degree_days:
+            self._degree_days_saved = time.monotonic()
+            await self._degree_days_store.async_save(self.degree_days.as_dict())
+
+    async def _track_degree_days(self, values: dict[str, Any]) -> None:
         if not self.tracks_degree_days:
             return
         now = dt_util.now()
-        self.degree_days.update(
+        completed = self.degree_days.update(
             now.date(),
             now.timestamp(),
             values.get("outdoor_temperature"),
             values.get("supply_energy"),
         )
-        self._degree_days_store.async_delay_save(self.degree_days.as_dict, 300)
+        # Not async_delay_save: every poll would put the write off again.
+        if (
+            completed
+            or self._degree_days_saved is None
+            or time.monotonic() - self._degree_days_saved >= DEGREE_DAYS_SAVE_INTERVAL
+        ):
+            await self.async_save_degree_days()
 
     async def async_read_parameters(
         self, registers: tuple[Register, ...]
@@ -163,7 +183,7 @@ class EclCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if read_slow:
             self._last_slow = now
         merged = self._with_derived({**(self.data or {}), **values})
-        self._track_degree_days(merged)
+        await self._track_degree_days(merged)
         return merged
 
     def raise_if_refused(self, register: Register) -> None:

@@ -40,7 +40,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.translation import async_get_translations
 
-from .const import DOMAIN, LOGGER
+from .const import CONF_APPLICATION, DOMAIN, LOGGER
+from .core.applications import APPLICATIONS
 from .core.calibration import (
     MAX_STEPS,
     StepWindow,
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
     from .mixer import MixerSampler
 
 BASELINE_SECONDS = 120.0
+BASELINE_ATTEMPTS = 3
+"""How often the baseline starts again because the target moved."""
 HOLD_SECONDS = 180.0
 """The flow must stay in the band this long for a step to count as settled."""
 STEP_TIMEOUT = 1200.0
@@ -67,6 +70,8 @@ TARGET_TOLERANCE = 1.5
 TICK = 1.0
 RESTORE_ATTEMPTS = 3
 RESTORE_DELAY = 5.0
+UNLOAD_TIMEOUT = 20.0
+"""Time a run has to restore the controller before the entry unloads."""
 OK_MODES = ("scheduled", "comfort", "setback")
 
 
@@ -95,6 +100,10 @@ class CalibrationStore:
         data = await self._store.async_load() or {}
         self.active = data.get("active")
         self.last = data.get("last", {})
+
+    async def async_remove(self) -> None:
+        """Delete the stored state."""
+        await self._store.async_remove()
 
     async def async_save(self) -> None:
         """Save now: the original values must survive a crash."""
@@ -141,6 +150,7 @@ class Calibration:
         self.deferred_failed: list[str] = []
         self.snapshot_id: str | None = None
         self._abort = asyncio.Event()
+        self._unloading = False
         self._min_written = False
         self._remove_listener: Callable[[], None] | None = None
         self._task: asyncio.Task[None] | None = None
@@ -196,6 +206,13 @@ class Calibration:
     def abort(self) -> None:
         """Ask the run to stop; it restores the original values."""
         self._abort.set()
+
+    async def async_stop(self) -> None:
+        """Stop because the entry unloads; wait until the values are restored."""
+        self._unloading = True
+        self._abort.set()
+        if self._task is not None:
+            await asyncio.wait({self._task}, timeout=UNLOAD_TIMEOUT)
 
     # Helpers
 
@@ -253,7 +270,7 @@ class Calibration:
         deadline = time.monotonic() + seconds
         while True:
             if self._abort.is_set():
-                raise Aborted("user")
+                raise Aborted("unload" if self._unloading else "user")
             if not self.sampler.running:
                 raise Aborted("no_readings")
             self._check_conditions()
@@ -349,6 +366,11 @@ class Calibration:
             raise
         self.live = None
         await self._restore()
+        if self._unloading and self.restore_failed:
+            # Keep the stored original values: the next setup tries again.
+            self.status = "interrupted"
+            self._cleanup()
+            return
         await self._apply_deferred()
         self.finished = time.time()
         self.phase = "finished"
@@ -393,8 +415,26 @@ class Calibration:
 
     async def _baseline(self) -> None:
         self._set_phase("baseline", seconds=round(BASELINE_SECONDS))
-        await self._wait(BASELINE_SECONDS)
+        for _ in range(BASELINE_ATTEMPTS):
+            if await self._target_held(BASELINE_SECONDS):
+                return
+        raise Aborted("target_changed", target=round(self._latest_target(), 1))
+
+    async def _target_held(self, seconds: float) -> bool:
+        """Wait; False as soon as the flow target moves away."""
+        deadline = time.monotonic() + seconds
+        reference: float | None = None
+        while time.monotonic() < deadline:
+            await self._wait(min(TICK, max(0, deadline - time.monotonic())))
+            if not (valid := self._valid(30)):
+                continue
+            target: float = valid[-1].target  # type: ignore[assignment]
+            if reference is None:
+                reference = target
+            if abs(target - reference) > TARGET_TOLERANCE:
+                return False
         self._latest_target()
+        return True
 
     async def _steps(self) -> None:
         for index in range(MAX_STEPS):
@@ -606,6 +646,34 @@ async def async_notify(
         message,
         title=entry.title,
         notification_id=f"{DOMAIN}_{entry.entry_id}_calibration",
+    )
+
+
+async def async_stop_calibrations(entry: EclConfigEntry) -> None:
+    """End running calibrations before the entry unloads."""
+    for sampler in entry.runtime_data.samplers.values():
+        if sampler.calibration is not None and sampler.calibration.running:
+            await sampler.calibration.async_stop()
+
+
+async def async_notify_not_restored(
+    hass: HomeAssistant, entry: EclConfigEntry, active: dict[str, Any]
+) -> None:
+    """Name the original values a removed entry could not write back."""
+    application = APPLICATIONS.get(entry.data[CONF_APPLICATION])
+    registers = application.registers if application else ()
+    names = {r.key: r.name or r.key for r in registers}
+    await async_notify(
+        hass,
+        entry,
+        "calibration_restore_failed",
+        {
+            "circuit": active["circuit"],
+            "names": ", ".join(
+                f"{names.get(key, key)} = {value:g}"
+                for key, value in active["restore"].items()
+            ),
+        },
     )
 
 

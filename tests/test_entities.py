@@ -20,7 +20,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 def _entity_id(hass: HomeAssistant, platform: str, key: str) -> str | None:
     return er.async_get(hass).async_get_entity_id(
-        platform, DOMAIN, f"10.10.1.77:502:254_{key}"
+        platform, DOMAIN, f"192.0.2.77:502:254_{key}"
     )
 
 
@@ -251,7 +251,7 @@ async def test_catalog_parameter_write_and_platform_change(
     old = registry.async_get_or_create(
         "sensor",
         DOMAIN,
-        "10.10.1.77:502:254_param_11174",
+        "192.0.2.77:502:254_param_11174",
         config_entry=config_entry,
     )
     app_keys = sorted(
@@ -276,3 +276,46 @@ async def test_catalog_parameter_write_and_platform_change(
     target = _entity_id(hass, "select", "param_11020")
     assert hass.states.get(target).state == "AUSSEN"
     assert hass.states.get(target).attributes["options"] == ["AUSSEN", "RAUM"]
+
+
+@pytest.mark.parametrize(
+    ("domain", "key", "service_data", "expected"),
+    [
+        (
+            "climate",
+            "circuit_1_thermostat",
+            {"temperature": 22, "hvac_mode": "off"},
+            {"circuit_1_mode": "frost_protection", "circuit_1_comfort_setpoint": 22},
+        ),
+        (
+            "water_heater",
+            "dhw_water_heater",
+            {"temperature": 50, "operation_mode": "comfort"},
+            {"dhw_mode": "comfort", "dhw_setpoint": 50},
+        ),
+    ],
+)
+async def test_set_temperature_with_mode(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    domain: str,
+    key: str,
+    service_data: dict,
+    expected: dict,
+) -> None:
+    """A mode given together with the temperature is written as well."""
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    entity_id = er.async_get(hass).async_get_entity_id(
+        domain, DOMAIN, f"{config_entry.unique_id}_{key}"
+    )
+    await hass.services.async_call(
+        domain,
+        "set_temperature",
+        {"entity_id": entity_id, **service_data},
+        blocking=True,
+    )
+    data = config_entry.runtime_data.coordinator.data
+    assert {k: data[k] for k in expected} == expected

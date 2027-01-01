@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,8 +21,11 @@ jobs:
         run: |
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .
-      - name: Check panel module
-        run: node --input-type=module --check < custom_components/ecl_modbus/frontend/ecl-modbus-panel.js
+      - name: Check panel modules
+        run: |
+          for f in custom_components/ecl_modbus/frontend/*.js; do
+            node --input-type=module --check < "$f"
+          done
       - name: Test
         run: uv run --no-sync pytest -q
 

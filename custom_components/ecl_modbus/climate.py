@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
     ClimateEntity,
     ClimateEntityFeature,
     HVACAction,
@@ -152,7 +153,15 @@ class CircuitThermostat(EclDeviceEntity, ClimateEntity):
         """Both setpoints, the flow temperatures and why the circuit acts so."""
         data = self.data
         reason = circuit_reason(data)
+        waiting = {
+            "deferred_preset_mode": self.coordinator.deferred_value(MODE),
+            "deferred_temperature": self.coordinator.deferred_value(
+                self._target_register.key
+            ),
+        }
         return {
+            # Written once the running calibration has ended.
+            **{key: value for key, value in waiting.items() if value is not None},
             "comfort_setpoint": data.get(COMFORT),
             "setback_setpoint": data.get(SETBACK),
             "flow_temperature": data.get("circuit_1_flow_temperature"),
@@ -169,7 +178,15 @@ class CircuitThermostat(EclDeviceEntity, ClimateEntity):
     # --- Commands -----------------------------------------------------------
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Write the setpoint the current mode uses."""
+        """Write the mode if one is given, then the setpoint that mode uses."""
+        if (hvac_mode := kwargs.get(ATTR_HVAC_MODE)) is not None:
+            if hvac_mode not in self.hvac_modes:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="invalid_value",
+                    translation_placeholders={"error": str(hvac_mode)},
+                )
+            await self.async_set_hvac_mode(hvac_mode)
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
         await self.coordinator.async_write(self._target_register, temperature)

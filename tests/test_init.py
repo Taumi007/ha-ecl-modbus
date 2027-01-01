@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -23,7 +25,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 def _entity_id(hass: HomeAssistant, platform: str, key: str) -> str:
     entity_id = er.async_get(hass).async_get_entity_id(
-        platform, DOMAIN, f"10.10.1.77:502:254_{key}"
+        platform, DOMAIN, f"192.0.2.77:502:254_{key}"
     )
     assert entity_id is not None
     return entity_id
@@ -189,7 +191,7 @@ async def test_only_default_registers_are_read(
     assert {r.key for r in coordinator.registers} == application.default_keys()
     assert (
         er.async_get(hass).async_get_entity_id(
-            "number", DOMAIN, "10.10.1.77:502:254_param_11174"
+            "number", DOMAIN, "192.0.2.77:502:254_param_11174"
         )
         is None
     )
@@ -246,7 +248,7 @@ async def test_websocket_registers_and_selection(
     # The entity of the register no longer read is gone.
     assert (
         er.async_get(hass).async_get_entity_id(
-            "sensor", DOMAIN, "10.10.1.77:502:254_outdoor_temperature"
+            "sensor", DOMAIN, "192.0.2.77:502:254_outdoor_temperature"
         )
         is None
     )
@@ -271,3 +273,32 @@ async def test_websocket_set_registers_rejects_unknown(
     msg = await client.receive_json()
     assert not msg["success"]
     assert "registers" not in config_entry.options
+
+
+async def test_degree_days_are_saved_while_polling(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polling faster than the save interval does not put the save off."""
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    key = f"ecl_modbus.{config_entry.entry_id}.degree_days"
+    first = hass_storage[key]["data"]["last_time"]
+    coordinator = config_entry.runtime_data.coordinator
+    await coordinator.async_refresh()
+    assert hass_storage[key]["data"]["last_time"] == first
+    monkeypatch.setattr(
+        "custom_components.ecl_modbus.coordinator.DEGREE_DAYS_SAVE_INTERVAL", 0
+    )
+    await coordinator.async_refresh()
+    assert hass_storage[key]["data"]["last_time"] > first
+
+    # Removing the entry leaves no files behind.
+    await config_entry.runtime_data.parameters.async_create(coordinator)
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert not [k for k in hass_storage if k.startswith("ecl_modbus.")]

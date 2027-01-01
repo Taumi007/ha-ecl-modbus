@@ -315,6 +315,9 @@
     },
     "calibration_deferred_failed": {
       "message": "These changes waited for the calibration to end and could not be written: {names}."
+    },
+    "calibration_error_unload": {
+      "message": "the integration was reloaded or switched off"
     }
   }
 }

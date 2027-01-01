@@ -8,7 +8,9 @@ setting shows.
 
 The mean is time weighted from the readings the coordinator gets. Gaps longer
 than ``MAX_GAP_HOURS`` (a restart, the controller offline) are not counted.
-A day with less than ``MIN_COVERAGE`` of its hours covered gives no result.
+A day with less than ``MIN_COVERAGE`` of its hours covered gives no result. After
+a gap of more than ``MAX_HEAT_GAP_HOURS`` over midnight the heat of the new day is
+unknown: the meter's step also holds what was used during the gap.
 
 The state is a plain dict so it can be stored and survive a restart.
 """
@@ -22,6 +24,7 @@ BASE = 20.0  # °C: indoor reference
 LIMIT = 12.0  # °C: heating limit
 MAX_GAP_HOURS = 1.0
 MIN_COVERAGE = 0.75
+MAX_HEAT_GAP_HOURS = 24 * (1 - MIN_COVERAGE)
 
 
 class DegreeDays:
@@ -34,6 +37,7 @@ class DegreeDays:
         self.weighted: float = state.get("weighted", 0.0)
         self.hours: float = state.get("hours", 0.0)
         self.energy_start: float | None = state.get("energy_start")
+        self.heat_known: bool = state.get("heat_known", True)
         self.last_energy: float | None = state.get("last_energy")
         self.last_time: float | None = state.get("last_time")
         self.result: dict[str, Any] | None = state.get("result")
@@ -45,6 +49,7 @@ class DegreeDays:
             "weighted": self.weighted,
             "hours": self.hours,
             "energy_start": self.energy_start,
+            "heat_known": self.heat_known,
             "last_energy": self.last_energy,
             "last_time": self.last_time,
             "result": self.result,
@@ -66,6 +71,10 @@ class DegreeDays:
             self.day = today.isoformat()
             self.weighted = 0.0
             self.hours = 0.0
+            self.heat_known = (
+                self.last_time is None
+                or timestamp - self.last_time <= MAX_HEAT_GAP_HOURS * 3600
+            )
             # Today's heat counts from the last reading of the day before.
             self.energy_start = (
                 self.last_energy if self.last_energy is not None else energy
@@ -91,7 +100,9 @@ class DegreeDays:
         degree_days = BASE - mean if mean < LIMIT else 0.0
         heat = (
             self.last_energy - self.energy_start
-            if self.last_energy is not None and self.energy_start is not None
+            if self.heat_known
+            and self.last_energy is not None
+            and self.energy_start is not None
             else None
         )
         self.result = {

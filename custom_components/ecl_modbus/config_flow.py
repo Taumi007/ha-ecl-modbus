@@ -162,12 +162,13 @@ class EclModbusConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             data = _normalize(user_input)
             title = data.pop(CONF_NAME)
+            unique_id = f"{data[CONF_HOST]}:{data[CONF_PORT]}:{data[CONF_UNIT_ID]}"
+            if unique_id != entry.unique_id:
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
             if (error := await _async_probe(self.hass, data)) is None:
                 return self.async_update_reload_and_abort(
-                    entry,
-                    title=title,
-                    data=data,
-                    unique_id=f"{data[CONF_HOST]}:{data[CONF_PORT]}:{data[CONF_UNIT_ID]}",
+                    entry, title=title, data=data, unique_id=unique_id
                 )
             errors["base"] = error
         defaults = user_input or {**entry.data, CONF_NAME: entry.title}

@@ -187,6 +187,10 @@ async def ws_set_registers(
         connection.send_error(msg["id"], "not_found", "Controller not loaded")
         return
     application = entry.runtime_data.application
+    if entry.runtime_data.coordinator.hold is not None:
+        # The reload would stop the calibration.
+        connection.send_error(msg["id"], "busy", "A calibration is running")
+        return
     keys = list(dict.fromkeys(msg["registers"]))
     known = {r.key for r in application.registers}
     unknown = [key for key in keys if key not in known]
