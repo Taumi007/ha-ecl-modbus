@@ -49,7 +49,8 @@ class MixerCircuit:
     """Minimum flow temperature: raised above the target for a step."""
     max_limit: str
     pump: str | None = None
-    dhw_priority: str | None = None
+    dhw_pump: str | None = None
+    """Runs while the tank charges, which disturbs the circuit."""
     mode: str | None = None
 
     @property
@@ -84,7 +85,7 @@ CIRCUITS: tuple[MixerCircuit, ...] = (
         min_limit="param_11177",
         max_limit="param_11178",
         pump="circuit_1_pump",
-        dhw_priority="circuit_1_dhw_priority",
+        dhw_pump="dhw_pump",
         mode="circuit_1_mode",
     ),
     MixerCircuit(
@@ -100,7 +101,7 @@ CIRCUITS: tuple[MixerCircuit, ...] = (
         min_pulse="param_15189",
         min_limit="param_15177",
         max_limit="param_15178",
-        dhw_priority="master_dhw_priority",
+        dhw_pump="dhw_pump",
     ),
 )
 

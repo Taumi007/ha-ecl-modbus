@@ -15,7 +15,7 @@ such a controller; other applications can be added as register maps.
 - Setup in the UI: host, port, unit ID and application key.
 - Sensors: outdoor temperature, flow/return temperatures and targets, district
   heating supply (flow rate, power, energy for the Energy dashboard).
-- Binary sensors: pumps, valve (mixer) opening/closing, hot water priority.
+- Binary sensors: pumps, valve (mixer) opening/closing; hot water priority setting (off by default).
 - Selects: operating mode of heating circuit 1 and hot water
   (manual, scheduled, constant comfort, constant setback, frost protection).
 - Numbers: comfort and setback room temperature, heat curve, hot water target.
@@ -55,7 +55,7 @@ such a controller; other applications can be added as register maps.
   (dead time, rise, overshoot, settling, oscillation), adjusts Xp and Tn,
   steps back by restoring the minimum flow temperature, watches again and
   adjusts again; at most four steps. It stops and sets everything back when
-  the pump stops, hot water priority starts, the circuit leaves automatic
+  the pump stops, a hot water charge starts, the circuit leaves automatic
   mode or the target moves for another reason. The original values are kept
   in `.storage`, so a run cut off by a restart is set back at the next start;
   reloading, disabling or removing the integration sets them back first.

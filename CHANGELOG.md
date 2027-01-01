@@ -19,6 +19,10 @@
   die mitgegebene Betriebsart.
 - Das Thermostat zeigt wartende Werte als `deferred_temperature` und
   `deferred_preset_mode`.
+- Eine Warmwasserladung wird jetzt an der Boilerpumpe erkannt, für
+  Begründungstext, Panel und Kalibrierung. „Priorität Warmwasser“ (11052,
+  15052) ist laut Danfoss nur eine Einstellung. Ohne eigene Register-Auswahl
+  entfallen die beiden Entitäten; im Register-Tab lassen sie sich einschalten.
 - Zahlen im Begründungstext stehen im eingestellten Zahlenformat.
 - Beim Löschen der Integration werden auch ihre gespeicherten Daten gelöscht.
 

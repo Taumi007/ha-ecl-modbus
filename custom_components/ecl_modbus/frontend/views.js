@@ -301,7 +301,7 @@ export class Views {
           ]) : null,
         has("master") ? tile("supply", "valve", t.groups.master, "", this.temp("master_flow_temperature"), target("master_flow_target"), [
           valve("master"),
-          this.on("master_dhw_priority") ? ["water-boiler", t.dhwPriority] : null,
+          this.on("dhw_pump") ? ["water-boiler", t.dhwCharging] : null,
         ]) : null,
         has("circuit_1") ? tile("heating", "radiator", t.groups.circuit_1,
           this.on("circuit_1_return_limit_active") ? "alert" : this.on("circuit_1_pump") ? "heating" : "",

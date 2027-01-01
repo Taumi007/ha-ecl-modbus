@@ -29,7 +29,7 @@ VALUES = {
     "circuit_1_return_limit": 55.0,
     "circuit_1_mode": "scheduled",
     "circuit_1_pump": True,
-    "circuit_1_dhw_priority": False,
+    "dhw_pump": False,
     "outdoor_temperature": 0.1,
 }
 
@@ -68,7 +68,11 @@ def test_available_needs_all_inputs() -> None:
         ({"circuit_1_mode": "frost_protection"}, "Frost protection"),
         ({"circuit_1_mode": "manual"}, "Manual mode"),
         ({"circuit_1_pump": False}, "Pump off"),
-        ({"circuit_1_dhw_priority": True}, "Hot water priority"),
+        ({"circuit_1_pump": False, "dhw_pump": True}, "Hot water priority"),
+        # A charge that leaves the circuit running holds nothing back.
+        ({"dhw_pump": True}, "Following the heat curve"),
+        # The priority setting alone says nothing about a charge.
+        ({"circuit_1_dhw_priority": True}, "Following the heat curve"),
         ({"circuit_1_return_temperature": 56.0}, "Return limit"),
         ({"circuit_1_flow_temperature": 30.0}, "Flow 30.0 °C is 10.9 K below"),
         ({}, "Following the heat curve: flow target 40.9 °C at 0.1 °C"),

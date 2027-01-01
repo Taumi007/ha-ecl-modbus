@@ -693,3 +693,32 @@ async def test_target_moving_before_the_first_step(
     assert calibration.error["code"] == "target_changed"
     assert calibration.steps == []
     assert writes == []
+
+
+async def test_hot_water_charge_stops_the_master_run(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    patch_modbus,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The master has no pump of its own: the hot water pump shows a charge."""
+    patch_modbus.holding[4009] = 1
+    await _setup(hass, config_entry)
+    writes: list[Any] = []
+    patch_modbus.on_write(writes.append)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": "ecl_modbus/mixer_calibrate",
+            "entry_id": config_entry.entry_id,
+            "circuit": "master",
+        }
+    )
+    await client.receive_json()
+    calibration = config_entry.runtime_data.samplers["master"].calibration
+    deadline = time.monotonic() + 10
+    while calibration.running:
+        assert time.monotonic() < deadline, calibration.as_dict()
+        await asyncio.sleep(0.01)
+    assert calibration.error == {"code": "dhw_charging"}
+    assert writes == []

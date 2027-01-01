@@ -41,7 +41,7 @@ const TEXT = {
     comfort: "Comfort",
     valveOpening: "Valve opening",
     valveClosing: "Valve closing",
-    dhwPriority: "Hot water priority",
+    dhwCharging: "Hot water charging",
     pumpOn: "Pump on",
     pumpOff: "Pump off",
     // Cut from entity names under the heading of their group.
@@ -136,7 +136,7 @@ const TEXT = {
     comfort: "Komfort",
     valveOpening: "Mischer öffnet",
     valveClosing: "Mischer schließt",
-    dhwPriority: "Warmwasser-Vorrang",
+    dhwCharging: "Warmwasser lädt",
     pumpOn: "Pumpe läuft",
     pumpOff: "Pumpe aus",
     prefixes: { supply: ["Bezug "], master: ["Master "], circuit_1: ["Heizkreis 1 "], dhw: ["Boiler ", "Warmwasser "] },

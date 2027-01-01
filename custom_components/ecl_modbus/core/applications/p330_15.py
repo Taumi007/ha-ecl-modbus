@@ -48,7 +48,9 @@ def _temperature(
     )
 
 
-def _relay(key: str, address: int, group: Group, icon: str) -> Register:
+def _relay(
+    key: str, address: int, group: Group, icon: str, *, default: bool = True
+) -> Register:
     return Register(
         key=key,
         address=address,
@@ -56,6 +58,7 @@ def _relay(key: str, address: int, group: Group, icon: str) -> Register:
         group=group,
         data_type=DataType.UINT16,
         icon=icon,
+        polled_by_default=default,
     )
 
 
@@ -108,7 +111,10 @@ CURATED: tuple[Register, ...] = (
     _temperature("master_flow_target", 15252, Group.MASTER),  # 15253
     _relay("master_valve_opening", 3999, Group.MASTER, "mdi:valve-open"),  # 4000
     _relay("master_valve_closing", 4000, Group.MASTER, "mdi:valve-closed"),  # 4001
-    _relay("master_dhw_priority", 15051, Group.MASTER, "mdi:water-boiler"),  # 15052
+    # The hot water priorities are settings; a charge shows on dhw_pump.
+    _relay(
+        "master_dhw_priority", 15051, Group.MASTER, "mdi:water-boiler", default=False
+    ),  # 15052
     # Heating circuit 1
     _temperature("circuit_1_flow_temperature", 10203, Group.CIRCUIT_1),  # S4
     _temperature("circuit_1_flow_target", 11253, Group.CIRCUIT_1),  # 11254
@@ -120,7 +126,11 @@ CURATED: tuple[Register, ...] = (
         "circuit_1_valve_closing", 4002, Group.CIRCUIT_1, "mdi:valve-closed"
     ),  # 4003
     _relay(
-        "circuit_1_dhw_priority", 11051, Group.CIRCUIT_1, "mdi:water-boiler"
+        "circuit_1_dhw_priority",
+        11051,
+        Group.CIRCUIT_1,
+        "mdi:water-boiler",
+        default=False,
     ),  # 11052
     Register(
         key="circuit_1_mode",  # 4201

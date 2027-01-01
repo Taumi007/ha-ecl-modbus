@@ -257,10 +257,10 @@ class Calibration:
 
     def _check_conditions(self) -> None:
         data = self.entry.runtime_data.coordinator.data or {}
+        if self.circuit.dhw_pump and data.get(self.circuit.dhw_pump):
+            raise Aborted("dhw_charging")
         if self.circuit.pump and data.get(self.circuit.pump) is False:
             raise Aborted("pump_off")
-        if self.circuit.dhw_priority and data.get(self.circuit.dhw_priority):
-            raise Aborted("dhw_priority")
         mode = data.get(self.circuit.mode) if self.circuit.mode else None
         if mode is not None and mode not in OK_MODES:
             raise Aborted("mode", mode=mode)

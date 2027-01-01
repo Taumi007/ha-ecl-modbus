@@ -196,9 +196,7 @@ def circuit_reason(values: Values) -> Reason | None:
     if mode in ("frost_protection", "manual"):
         return Reason(mode, {})
     if pump is False:
-        return Reason("pump_off", {})
-    if values.get("circuit_1_dhw_priority"):
-        return Reason("dhw_priority", {})
+        return Reason("dhw_priority" if values.get("dhw_pump") else "pump_off", {})
     if (
         return_temp is not None
         and return_limit is not None

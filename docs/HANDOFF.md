@@ -88,9 +88,9 @@
   owner's controller PNU 11052 (circuit 1 hot water priority) holds a non-zero
   value with bit 0 clear. Danfoss lists it as "TWW Prior.", a setting (P330
   manual p. 98: 11052 "AUS/EIN/AUS", 15052 "OFF; ON"), not a live state: from
-  2026-12-25 to 2027-01-01 it stayed off through nine hot water charges. The
-  live sign of a charge is the hot water pump (4010). Entity, reason text and
-  calibration check still treat it as live.
+  2026-12-25 to 2027-01-01 it stayed off through nine hot water charges. Since
+  0.7.0-beta.3 reason text, panel and calibration use the hot water pump
+  (4010) instead, and both priority entities are off by default.
 
 - The YAML had three "Raum … A S13" registers (10212-10214) that all read 192.
   Danfoss: 10212 raw sensor 12, 10213 raw sensor 13 of room unit ECA 30 A,

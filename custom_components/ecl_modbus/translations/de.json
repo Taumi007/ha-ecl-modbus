@@ -283,8 +283,8 @@
     "calibration_error_pump_off": {
       "message": "die Heizkreispumpe ist aus (kein Wärmebedarf)"
     },
-    "calibration_error_dhw_priority": {
-      "message": "Warmwasser-Vorrang ist aktiv"
+    "calibration_error_dhw_charging": {
+      "message": "der Warmwasserspeicher lädt gerade"
     },
     "calibration_error_mode": {
       "message": "der Heizkreis ist nicht im Automatikbetrieb"

@@ -283,8 +283,8 @@
     "calibration_error_pump_off": {
       "message": "the circuit pump is off (no heat demand)"
     },
-    "calibration_error_dhw_priority": {
-      "message": "hot water priority is active"
+    "calibration_error_dhw_charging": {
+      "message": "the hot water tank is charging"
     },
     "calibration_error_mode": {
       "message": "the circuit is not in automatic mode"
